@@ -77,6 +77,12 @@ lower = "lib/arm64-v8a/Libjiagu.SO" → "libjiagu.so"
 
 乐固用前缀是因为它的库名带版本号（`libshella-2.10.6.so`）；同理 `libtosprotection.` 也是前缀。
 
+> **表里只列自建部分。** 另有 **27 条**从 Detect It Easy 签名库导入的 `lib/` 判据
+> （`libprotectClass.so`、`libshell-super*`、`lib/<abi>/mix.dex`、`libkwprotectsdk.so`、
+> `libdexhelper-x86*.so`、`libkadp.so`、`libkiwi*.so`、`libegis.so` …），
+> 全量清单见 [`docs/die-signatures.tsv`](die-signatures.tsv) 中 `Kind=Lib` 的行，
+> 导入与筛选规则见 [`docs/tool-reuse.md`](tool-reuse.md)。
+
 ### 4.2 `assets/` 条目
 
 | 厂商 | 条目名 |
@@ -89,6 +95,11 @@ lower = "lib/arm64-v8a/Libjiagu.SO" → "libjiagu.so"
 
 `assets/libjiagu.so` 的存在很能说明问题：壳把 lib 目录里的同名库又塞了一份到 assets，
 用于运行时自解密或校验。
+
+> 另有 **48 条**从 DIE 导入的 `assets/` 判据（爱加密 `ijm_lib/**`、DexProtector `dp.*.so.dat`、
+> LIAPP `liappegg.sc`、VDog `main000/lib{h,v}dog.so`、APKProtector `ap.src/*`、网易易盾 `nedata.db` …），
+> 见 `docs/die-signatures.tsv` 中 `Kind=Assets` 的行。
+> **刻意不收** DIE 里的 `assets/crash`、`assets/pk`、`assets/mode`、`assets/virtual` —— 泛化名字只会制造误报。
 
 ### 4.3 `application` 包装类
 
@@ -159,6 +170,11 @@ tar -tf .\base.apk | Select-String -Pattern '^(lib|assets)/'
 6. **回归**：`.\test\run-tests.ps1` → 装到有真实样本的设备上看「加固分布」是否只多出预期的那几家，
    特别注意别把 A 家的类名挂到 B 家（会表现为一个包同时命中两家）。
 
+**要一次性补几十条时**，别凭记忆手打：运行 `tools\die-import.ps1` 会把 Detect It Easy 的签名库
+解析成 `docs\die-signatures.tsv`（154 条，带来源列），再**按第 3 步的规则逐条筛**——
+DIE 里混着 `assets/crash`、`assets/pk` 这类泛化判据和 `library_Unity` 这类框架签名，
+整批倒进去等于把误报率一起进口。筛选标准与拒收清单见 [docs/tool-reuse.md](tool-reuse.md)。
+
 ## 8. 已知的漏报与误报
 
 **漏报（能理解，不是 bug）**
@@ -182,6 +198,7 @@ tar -tf .\base.apk | Select-String -Pattern '^(lib|assets)/'
 | --- | --- | --- | --- | --- |
 | **本工具** | 手机上的 APK，离线 | 装一个 APK | 包结构特征表 | 自有设备批量自查、快速分流 |
 | APKiD 类工具 | 桌面命令行 | Python、拉出 APK | DEX 特征码 + 大量规则 | 单个样本深度识别壳版本 |
+| Detect It Easy | 桌面工具（Windows/Qt） | 拉出 APK、Windows | 包内条目名 + 文件头 | 单样本判壳/判打包器；**我们只借它的判据数据** |
 | 在线多引擎 | 网页 | 上传 APK（联网） | 云端样本库 | 单样本多维报告（有隐私代价） |
 | 动态分析框架 | 桌面 + 真机/模拟器 | root、脚本、时间 | 运行时行为 | 确认壳是否生效、脱壳 |
 
@@ -192,5 +209,8 @@ tar -tf .\base.apk | Select-String -Pattern '^(lib|assets)/'
 ## 10. 参考与致谢
 
 - 特征名来自各家加固产品的公开资料、以及业界开源规则集（如 APKiD 的规则思路）在真实样本上的验证；
+- 部分 `lib/`、`assets/` 判据从 **Detect It Easy** 的签名库（`db\APK`、`db\DEX`，作者 DosX-dev）
+  机械导入，来源逐条记在 `docs\die-signatures.tsv` 的 `Source` 列，抽取脚本 `tools\die-import.ps1`；
+  若要公开发布或商用，请先核对 DIE 的许可条款（这部分可整块摘除，工具仍能工作）；
 - 类名归属（尤其 360 老桩类 vs 乐固）以**真实 APK 的清单与 lib 目录**为准，本文与代码同步维护；
 - 若你发现某条特征在当前版本已经失效（厂商改名），欢迎按第 6 节流程修正 —— 并**附上证据条目**。

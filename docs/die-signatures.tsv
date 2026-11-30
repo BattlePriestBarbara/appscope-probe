@@ -1,0 +1,159 @@
+# 由 tools/die-import.ps1 从 Detect It Easy 签名库提取，勿手改
+# 来源：D:\The Tool\01-Disassembly-Debug\RE-Toolkit\DIE\db
+# 生成：2026-12-01 00:41:53   跳过格式定义文件 3 个
+# Kind: Lib=lib/ 下文件名（按后缀全等或前缀比对）; Assets=assets/ 全路径（全等）; DexString=需读 DEX 字符串池
+Kind	VendorKind	Vendor	Marker	Source
+Lib	protector	AlibabaProtection	libmobisec.so	protector_AlibabaProtection.2.sg
+Lib	protector	APKProtect	libapkprotect.so	protector_APKProtect.2.sg
+Lib	tool	ApktoolPlus	libapktoolplus_jiagu.so	tool_ApktoolPlus.6.sg
+Lib	protector	AppGuard	libappguard.so	protector_AppGuard.2.sg
+Lib	protector	AppGuard	libappguard-x86.so	protector_AppGuard.2.sg
+Lib	protector	BaiduProtection	libbaiduprotect.so	protector_BaiduProtection.2.sg
+Lib	protector	BangBang Reinforcement	libdexhelper.so	protector_BangBangReinforcement.2.sg
+Lib	protector	BangBang Reinforcement	libdexhelper-x86.so	protector_BangBangReinforcement.2.sg
+Lib	protector	BangBang Reinforcement	libdexjni.so	protector_BangBangReinforcement.2.sg
+Lib	protector	BangcleProtection	libsecexe.so	protector_BangcleProtection.2.sg
+Lib	protector	DexProtector	libdexprotector.so	protector_DexProtector.2.sg
+Lib	protector	DXShield	libdxbase.so	protector_DXShield.2.sg
+Lib	protector	Gemalto	libmedl.so	protector_Gemalto.2.sg
+Lib	protector	Hdus-Wjus	libhdus.so	protector_Hdus-Wjus.2.sg
+Lib	protector	Hdus-Wjus	libwjus.so	protector_Hdus-Wjus.2.sg
+Lib	protector	iCrypt	libijm-emulator.so	protector_iCrypt.2.sg
+Lib	protector	Ijiami	libexec.so	protector_Ijiami.2.sg
+Lib	protector	Ijiami	libexecmain.so	protector_Ijiami.2.sg
+Lib	library	IL2CPP	libil2cpp.so	library_IL2CPP.4.sg
+Lib	protector	Kiro	libkiroro.so	protector_Kiro.2.sg
+Lib	protector	KiwiSecurity	libkadp.so	protector_Kiwi.2.sg
+Lib	protector	KiwiSecurity	libkiwi_dumper.so	protector_Kiwi.2.sg
+Lib	protector	KiwiSecurity	libkiwicrash.so	protector_Kiwi.2.sg
+Lib	protector	KiwiSecurity	libkwprotectsdk.so	protector_Kiwi.2.sg
+Lib	protector	KiwiSecurity	libkwsdataenc.so	protector_Kiwi.2.sg
+Lib	protector	MedusaH	libmd.so	protector_MedusaH.2.sg
+Lib	protector	MobileTencentProtect	mix.dex	protector_MobileTencentProtect.2.sg
+Lib	protector	NagaPTProtection	libddog.so	protector_NagaPTProtection.2.sg
+Lib	protector	NagaPTProtection	libfdog.so	protector_NagaPTProtection.2.sg
+Lib	protector	NetEase EasyShield	libnesec.so	protector_EasyShield.2.sg
+Lib	protector	NetEase EasyShield	libnesec-x86.so	protector_EasyShield.2.sg
+Lib	protector	NetEase EasyShield	libnshelper.so	protector_EasyShield.2.sg
+Lib	protector	NQShield	libnqshield.so	protector_NQShield.2.sg
+Lib	protector	OLLVM-TLL	libmtprotect.so	protector_OLLVM-TTL.2.sg
+Lib	protector	PangXie	libnsecure.so	protector_PangXie.2.sg
+Lib	protector	Qihoo360Protection	libprotectclass.so	protector_Qihoo360Protection.2.sg
+Lib	library	SandHook	libsandhook.so	library_SandHook.4.sg
+Lib	library	SandHook	libsandhook-native.so	library_SandHook.4.sg
+Lib	protector	SecNeo	libdexhelper-x86_64.so	protector_SecNeo.2.sg
+Lib	protector	SecShell	libsecshell.so	protector_SecShell.2.sg
+Lib	protector	SecShell	libsecshell-x86.so	protector_SecShell.2.sg
+Lib	protector	Tencent Security	libshell-superv.2019.so	protector_TencentSecurity.2.sg
+Lib	protector	Tencent Security	libshell-supervbasic.2019.so	protector_TencentSecurity.2.sg
+Lib	protector	TencentLegu	libshell-super.2019.so	protector_TencentLegu.2.sg
+Lib	protector	Tongfu Shield	libegis.so	protector_TongfuShield.2.sg
+Lib	library	Unity	libunity.so	library_Unity.4.sg
+Assets	protector	APKProtector	assets/ap.others/apkprotect.bin	protector_APKProtector.2.sg
+Assets	protector	APKProtector	assets/ap.src/apkprotect-v1.bin	protector_APKProtector.2.sg
+Assets	protector	APKProtector	assets/ap.src/apkprotect-v2.bin	protector_APKProtector.2.sg
+Assets	protector	APKProtector	assets/ap.src/apkprotect-v3.bin	protector_APKProtector.2.sg
+Assets	protector	AppGuard	assets/appguard.dgc	protector_AppGuard.2.sg
+Assets	protector	AppGuard	assets/appguard0.jar	protector_AppGuard.2.sg
+Assets	protector	AppSolid	assets/high_resolution.png	protector_AppSolid.2.sg
+Assets	protector	BaiduProtection	assets/baiduprotect.jar	protector_BaiduProtection.2.sg
+Assets	protector	BaiduProtection	assets/libbaiduprotect_x86.so	protector_BaiduProtection.2.sg
+Assets	protector	BangBang Reinforcement	assets/autostreets.com_cert_chain.cer	protector_BangBangReinforcement.2.sg
+Assets	protector	BangBang Reinforcement	assets/da.js	protector_BangBangReinforcement.2.sg
+Assets	protector	BangBang Reinforcement	assets/img.autostreetscdn.com_cert.cer	protector_BangBangReinforcement.2.sg
+Assets	protector	BangBang Reinforcement	assets/info.y	protector_BangBangReinforcement.2.sg
+Assets	protector	BangBang Reinforcement	assets/main.js	protector_BangBangReinforcement.2.sg
+Assets	protector	BangBang Reinforcement	assets/qmuiwebviewbridge.js	protector_BangBangReinforcement.2.sg
+Assets	protector	BangBang Reinforcement	assets/weex-main-jsfm.js	protector_BangBangReinforcement.2.sg
+Assets	protector	BangBang Reinforcement	assets/weex-rax-api.js	protector_BangBangReinforcement.2.sg
+Assets	protector	BangBang Reinforcement	assets/weex-rax-extra-api.js	protector_BangBangReinforcement.2.sg
+Assets	protector	DexProtector	assets/classes.dex.dat	protector_DexProtector.2.sg
+Assets	protector	DexProtector	assets/dexprotect/classes.dex.dat	protector_DexProtector.2.sg
+Assets	protector	DexProtector	assets/dp.arm.so.dat	protector_DexProtector.2.sg
+Assets	protector	DexProtector	assets/dp.arm-v7.so.dat	protector_DexProtector.2.sg
+Assets	protector	DexProtector	assets/dp.arm-v8.so.dat	protector_DexProtector.2.sg
+Assets	protector	DexProtector	assets/dp.mp3	protector_DexProtector.2.sg
+Assets	protector	DexProtector	assets/dp.x86.so.dat	protector_DexProtector.2.sg
+Assets	protector	DexProtector	assets/dp.x86_64.so.dat	protector_DexProtector.2.sg
+Assets	protector	DexProtector	assets/dp-lib/dp.kotlin-v1.lua.mph	protector_DexProtector.2.sg
+Assets	protector	ExTrus AppDefence	assets/appdefence_xml	protector_ExTrus_AppDefence.2.sg
+Assets	protector	iCrypt	assets/af.bin	protector_iCrypt.2.sg
+Assets	protector	iCrypt	assets/ijiami.ajm	protector_iCrypt.2.sg
+Assets	protector	iCrypt	assets/ijiami.dat	protector_iCrypt.2.sg
+Assets	protector	iCrypt	assets/ijmdal.data	protector_iCrypt.2.sg
+Assets	protector	iCrypt	assets/integration_4.5.1.ttf	protector_iCrypt.2.sg
+Assets	protector	iCrypt	assets/libijmdataencryption.so	protector_iCrypt.2.sg
+Assets	protector	iCrypt	assets/libijmdataencryption_arm64.so	protector_iCrypt.2.sg
+Assets	protector	iCrypt	assets/libijmdataencryption_x86.so	protector_iCrypt.2.sg
+Assets	protector	iCrypt	assets/signed.bin	protector_iCrypt.2.sg
+Assets	protector	Ijiami	assets/ijm_lib/armeabi/libexec.so	protector_Ijiami.2.sg
+Assets	protector	Ijiami	assets/ijm_lib/armeabi/libexecmain.so	protector_Ijiami.2.sg
+Assets	protector	Ijiami	assets/ijm_lib/x86/libexec.so	protector_Ijiami.2.sg
+Assets	protector	Ijiami	assets/ijm_lib/x86/libexecmain.so	protector_Ijiami.2.sg
+Assets	protector	Jiagu	assets/libjiagu.so	protector_Jiagu.2.sg
+Assets	protector	Jiagu	assets/libjiagu_a64.so	protector_Jiagu.2.sg
+Assets	protector	Jiagu	assets/libjiagu_ls.so	protector_Jiagu.2.sg
+Assets	protector	Jiagu	assets/libjiagu_x64.so	protector_Jiagu.2.sg
+Assets	protector	Jiagu	assets/libjiagu_x86.so	protector_Jiagu.2.sg
+Assets	protector	KiwiSecurity	assets/crash	protector_Kiwi.2.sg
+Assets	protector	KiwiSecurity	assets/ec_dt.lic	protector_Kiwi.2.sg
+Assets	protector	KiwiSecurity	assets/kwpt.lincense	protector_Kiwi.2.sg
+Assets	protector	LIAPP	assets/liappclient.sc	protector_LIAPP.2.sg
+Assets	protector	LIAPP	assets/liappclient_x86.sc	protector_LIAPP.2.sg
+Assets	protector	LIAPP	assets/liappegg.sc	protector_LIAPP.2.sg
+Assets	protector	LIAPP	assets/liappegg_x86.sc	protector_LIAPP.2.sg
+Assets	protector	NetEase EasyShield	assets/nedata.db	protector_EasyShield.2.sg
+Assets	protector	NetEase EasyShield	assets/nedig.properties	protector_EasyShield.2.sg
+Assets	protector	NQShield	assets/libnqshieldx86.so	protector_NQShield.2.sg
+Assets	protector	NQShield	assets/nqdata	protector_NQShield.2.sg
+Assets	protector	QDBH	assets/qdbh	protector_QDBH.2.sg
+Assets	protector	SecShell	assets/secdata0.jar	protector_SecShell.2.sg
+Assets	protector	Tencent Security	assets/dexmethod_00oo1l1l.dat	protector_TencentSecurity.2.sg
+Assets	protector	TencentLegu	assets/0oo00l111l1l	protector_TencentLegu.2.sg
+Assets	protector	TencentLegu	assets/0oo00oo01l1l	protector_TencentLegu.2.sg
+Assets	protector	TencentLegu	assets/libshellx-super.2019.so	protector_TencentLegu.2.sg
+Assets	protector	TencentLegu	assets/o0ooooo0oooo.dat	protector_TencentLegu.2.sg
+Assets	protector	TencentProtection	assets/tosversion	protector_TencentProtection.2.sg
+Assets	protector	Tongfu Shield	assets/libegis.a	protector_TongfuShield.2.sg
+Assets	protector	Tongfu Shield	assets/mode	protector_TongfuShield.2.sg
+Assets	protector	Tongfu Shield	assets/pk	protector_TongfuShield.2.sg
+Assets	protector	Tongfu Shield	assets/virtual	protector_TongfuShield.2.sg
+Assets	library	UnicomSDK	assets/arm64-v8a/libdecrypt.jar	library_UnicomSDK.4.sg
+Assets	library	UnicomSDK	assets/arm64-v8a/libunicomsdk.jar	library_UnicomSDK.4.sg
+Assets	library	UnicomSDK	assets/arm64-v8a/libunicomsimplesdk.dat	library_UnicomSDK.4.sg
+Assets	library	UnicomSDK	assets/armeabi-v7a/libdecrypt.jar	library_UnicomSDK.4.sg
+Assets	library	UnicomSDK	assets/classes.jar	library_UnicomSDK.4.sg
+Assets	library	UnicomSDK	assets/unicom_resource.dat	library_UnicomSDK.4.sg
+Assets	library	UnicomSDK	assets/x86/libdecrypt.jar	library_UnicomSDK.4.sg
+Assets	library	UnicomSDK	assets/x86/libunicomsdk.jar	library_UnicomSDK.4.sg
+Assets	library	UnicomSDK	assets/x86/libunicomsimplesdk.dat	library_UnicomSDK.4.sg
+Assets	protector	VDog	assets/main000/libhdog.so	protector_VDog.2.sg
+Assets	protector	VDog	assets/main000/libhdog-x86.so	protector_VDog.2.sg
+Assets	protector	VDog	assets/main000/libvdog.so	protector_VDog.2.sg
+Assets	protector	VDog	assets/main000/libvdog-x86.so	protector_VDog.2.sg
+DexString	protector	AESObfuscator	AESObfuscator.java	protector_AESObfuscator.2.sg
+DexString	protector	AlibabaProtection	Lcom/ali/mobisecenhance/StubApplication;	protector_AlibabaProtection.2.sg
+DexString	protector	Allatori	ALLATORIxDEMO	protector_AllatoriObfuscator.2.sg
+DexString	protector	Allatori	Kiwi__Version__Obfuscator	protector_Kiwi.2.sg
+DexString	protector	ApkEncryptor	Lcn/beingyi/sub/utils/Native;	protector_ApkEncryptor.2.sg
+DexString	protector	APKProtect	APKProtect	protector_APKProtect.2.sg
+DexString	tool	ApkToolPlus	Lcom/linchaolong/apktoolplus/jiagu/utils/ApkToolPlus;	tool_ApkToolPlus.6.sg
+DexString	protector	AppSolid	Lweb/apache/sax/app;	protector_AppSolid.2.sg
+DexString	protector	BaiduProtection	Lcom/baidu/protect/StubApplication;	protector_BaiduProtection.2.sg
+DexString	protector	BangcleProtection	apkFilePath	protector_BangcleProtection.2.sg
+DexString	protector	EasyProtector	com.easyprotector.android	protector_EasyProtector.2.sg
+DexString	protector	Jiagu	/.jiagu	protector_Jiagu.2.sg
+DexString	protector	Jiagu	nsecure	protector_PangXie.2.sg
+DexString	protector	Jiagu	PangXie	protector_PangXie.2.sg
+DexString	protector	LIAPP	Lcom/lockincomp/liapp/LiappClassLoader;	protector_LIAPP.2.sg
+DexString	protector	Medusah	Lcom/seworks/medusah/MedusahDex;	protector_MedusaH.2.sg
+DexString	protector	ModGuard	ModGuard - Protect Your Piracy v1.2 by ill420smoker	protector_ModGuard.2.sg
+DexString	protector	ModGuard	ModGuard - Protect Your Piracy v1.3 by ill420smoker	protector_ModGuard.2.sg
+DexString	protector	NagaPTProtection	LIBRARY_DDOG	protector_NagaPTProtection.2.sg
+DexString	protector	NagaPTProtection	LIBRARY_FDOG	protector_NagaPTProtection.2.sg
+DexString	protector	NQShield	Lcom/nqshield/Common;	protector_NQShield.2.sg
+DexString	obfuscator	ProGuard	Lcom/google/android/gms/common/ProGuardCanary;	obfuscator_ProGuard.2.sg
+DexString	protector	SecNeo	Lcom/secneo/apkwrapper/ApplicationWrapper;	protector_SecNeo.2.sg
+DexString	protector	TencentProtection	Lcom/tencent/StubShell/TxAppEntry;	protector_TencentProtection.2.sg
+DexString	library	UnicomSDK	Lcom/unicom/dcLoader/Utils;	library_UnicomSDK.4.sg
+DexString	protector	Vdog	Lcom/vdog/Common;	protector_VDog.2.sg

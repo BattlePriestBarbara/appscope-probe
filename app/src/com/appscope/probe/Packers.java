@@ -17,6 +17,16 @@ import java.util.Locale;
  *   · 命中只说明「这份 APK 带某厂商的已知特征」，不证明壳真的生效，更不证明是恶意软件；
  *   · 这是黑名单式匹配 —— 随便塞一个同名文件就能伪造特征（所以别把它当判决书）；
  *   · 厂商改了特征名（尤其是 native 壳改名 + 文件加壳）就会漏报。
+ *
+ * 特征库来源：
+ *   · 自建部分来自实测样本（含「把 com.stub.StubApp 误记成乐固」这类踩坑修正）；
+ *   · 另一部分是从 Detect It Easy 的签名库机械导入的 —— DIE 的判据是
+ *     APK.isArchiveRecordPresent("lib/armeabi-v7a/libprotectClass.so")，与本表的文件名匹配同构，
+ *     抽取脚本 tools/die-import.ps1，全量结果 docs/die-signatures.tsv，选型说明 docs/tool-reuse.md。
+ *   · DIE 里更复杂的判据（读头字节、比对入口点、DEX 字符串池）搬不过来：前者需要 die.exe 本体，
+ *     后者要读 classes.dex 的字符串池（26 条现成判据已在 TSV 里等着，属于 v1.1）。
+ *   · DIE 的 library_* 签名（Unity / IL2CPP / SandHook / UnicomSDK）不是加固，是框架或 SDK，
+ *     不入本表 —— 混进来只会把「用了 Unity」错报成「加了壳」。
  */
 final class Packers {
 
@@ -50,6 +60,35 @@ final class Packers {
             {"libdexprotector.so", "DexProtector"},
             {"libkwscmm.so", "几维安全"},
             {"libkwscrash.so", "几维安全"},
+            // ---- 以下来自 Detect It Easy 签名库（tools/die-import.ps1 抽取，见 docs/tool-reuse.md）----
+            // DIE 的原始判据是 APK.isArchiveRecordPresent()，与本表的文件名匹配同构，故可机械导入。
+            {"libprotectclass.so", "360加固"},          // 360 的另一支壳（DIE: Qihoo360Protection）
+            {"libshell-super", "腾讯乐固"},              // libshell-super.2019.so / libshell-superv*.so
+            {"mix.dex", "腾讯乐固"},                     // lib/<abi>/mix.dex（DIE: MobileTencentProtect）
+            {"libdexjni.so", "梆梆安全"},
+            {"libdexhelper-x86.so", "梆梆安全"},
+            {"libdexhelper-x86_64.so", "梆梆安全"},
+            {"libsecshell-x86.so", "梆梆安全"},
+            {"libnesec-x86.so", "网易易盾"},
+            {"libnshelper.so", "网易易盾"},
+            {"libijm-emulator.so", "爱加密"},
+            {"libapkprotect.so", "APKProtect"},
+            {"libappguard.so", "AppGuard"},
+            {"libappguard-x86.so", "AppGuard"},
+            {"libdxbase.so", "DXShield"},
+            {"libkiroro.so", "Kiro"},
+            {"libkadp.so", "几维安全"},
+            {"libkwprotectsdk.so", "几维安全"},
+            {"libkwsdataenc.so", "几维安全"},
+            {"libkiwi_dumper.so", "几维安全"},
+            {"libkiwicrash.so", "几维安全"},
+            {"libnqshield.so", "NQShield"},
+            {"libmtprotect.so", "OLLVM-TTL"},
+            {"libnsecure.so", "PangXie"},
+            {"libegis.so", "TongfuShield"},
+            {"libhdus.so", "Hdus-Wjus"},
+            {"libwjus.so", "Hdus-Wjus"},
+            {"libmedl.so", "Gemalto"},
     };
 
     /** assets/ 下的条目全名（已转小写）→ 厂商。整串比对，避免 assets/libxxx 之类误伤。 */
@@ -62,6 +101,57 @@ final class Packers {
             {"assets/libsecexe.so", "梆梆安全"},
             {"assets/libdexhelper.so", "梆梆安全"},
             {"assets/mobisec.dat", "阿里聚安全"},
+            // ---- 以下来自 Detect It Easy 签名库（tools/die-import.ps1 抽取，见 docs/tool-reuse.md）----
+            // 只收「名字足够独特」的条目；DIE 里 assets/crash、assets/pk、assets/mode、assets/virtual
+            // 这类泛化名字一律不收 —— 那是误报机器。
+            {"assets/libjiagu_ls.so", "360加固"},
+            {"assets/libjiagu_x64.so", "360加固"},
+            {"assets/libjiagu_x86.so", "360加固"},
+            {"assets/ijm_lib/armeabi/libexec.so", "爱加密"},
+            {"assets/ijm_lib/armeabi/libexecmain.so", "爱加密"},
+            {"assets/ijm_lib/x86/libexec.so", "爱加密"},
+            {"assets/ijm_lib/x86/libexecmain.so", "爱加密"},
+            {"assets/ijmdal.data", "爱加密"},
+            {"assets/libijmdataencryption.so", "爱加密"},
+            {"assets/libijmdataencryption_arm64.so", "爱加密"},
+            {"assets/libijmdataencryption_x86.so", "爱加密"},
+            {"assets/classes.dex.dat", "DexProtector"},
+            {"assets/dexprotect/classes.dex.dat", "DexProtector"},
+            {"assets/dp.arm.so.dat", "DexProtector"},
+            {"assets/dp.arm-v7.so.dat", "DexProtector"},
+            {"assets/dp.arm-v8.so.dat", "DexProtector"},
+            {"assets/dp.x86.so.dat", "DexProtector"},
+            {"assets/dp.x86_64.so.dat", "DexProtector"},
+            {"assets/dp.mp3", "DexProtector"},
+            {"assets/baiduprotect.jar", "百度加固"},
+            {"assets/libbaiduprotect_x86.so", "百度加固"},
+            {"assets/nedata.db", "网易易盾"},
+            {"assets/nedig.properties", "网易易盾"},
+            {"assets/libnqshieldx86.so", "NQShield"},
+            {"assets/nqdata", "NQShield"},
+            {"assets/liappclient.sc", "LIAPP"},
+            {"assets/liappclient_x86.sc", "LIAPP"},
+            {"assets/liappegg.sc", "LIAPP"},
+            {"assets/liappegg_x86.sc", "LIAPP"},
+            {"assets/0oo00oo01l1l", "腾讯乐固"},
+            {"assets/dexmethod_00oo1l1l.dat", "腾讯乐固"},
+            {"assets/libshellx-super.2019.so", "腾讯乐固"},
+            {"assets/o0ooooo0oooo.dat", "腾讯乐固"},
+            {"assets/secdata0.jar", "梆梆安全"},
+            {"assets/ap.others/apkprotect.bin", "APKProtector"},
+            {"assets/ap.src/apkprotect-v1.bin", "APKProtector"},
+            {"assets/ap.src/apkprotect-v2.bin", "APKProtector"},
+            {"assets/ap.src/apkprotect-v3.bin", "APKProtector"},
+            {"assets/appguard.dgc", "AppGuard"},
+            {"assets/appguard0.jar", "AppGuard"},
+            {"assets/main000/libhdog.so", "VDog"},
+            {"assets/main000/libhdog-x86.so", "VDog"},
+            {"assets/main000/libvdog.so", "VDog"},
+            {"assets/main000/libvdog-x86.so", "VDog"},
+            {"assets/qdbh", "QDBH"},
+            {"assets/libegis.a", "TongfuShield"},
+            {"assets/kwpt.lincense", "几维安全"},
+            {"assets/ec_dt.lic", "几维安全"},
     };
 
     /** application 类名前缀（大小写敏感，按各家实际命名写）→ 厂商。 */

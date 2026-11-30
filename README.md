@@ -20,7 +20,7 @@
 
 | 能力 | 说明 | 在界面上 |
 | --- | --- | --- |
-| **加固 / 加壳识别** | 三类包结构特征比对 10 家主流加固厂商，给出厂商名 + 具体命中条目 | 列表行 `壳:360加固`、详情页【加固 / 加壳】、**加固分布** 对话框、顶栏 `已加壳 N` |
+| **加固 / 加壳识别** | 三类包结构特征（119 条判据）比对 20 家加固 / 加壳厂商，给出厂商名 + 具体命中条目 | 列表行 `壳:360加固`、详情页【加固 / 加壳】、**加固分布** 对话框、顶栏 `已加壳 N` |
 | 全量枚举 | `QUERY_ALL_PACKAGES` + `<queries>` 兜底，覆盖部分 ROM 自建的包可见性白名单 | 顶栏 `应用 N 个（系统 x / 三方 y）` |
 | 签名聚类 | 按签名证书 SHA-256 分组，一眼看出哪些包同源（同平台签名/二次打包） | `签名聚类` 按钮 |
 | 风险标记 | **仅第三方**：可调试、允许备份、组件暴露、危险权限、侧载无安装器记录、已加壳 | 列表 `⚠N`、`只看有风险标记` |
@@ -124,8 +124,19 @@ if (applicationInfo.className != null) 命中类名特征表 → 厂商
 
 ### 覆盖的厂商
 
-360 加固 · 腾讯乐固 · 梆梆安全 · 爱加密 · 娜迦 · 阿里聚安全 · 百度加固 · 网易易盾 · 几维安全 · DexProtector，
-外加一个通用兜底特征 `com.shell.SuperApplication`（命中时标注为「未知壳(通用包装类)」）。
+**20 家**：360 加固 · 腾讯乐固 · 梆梆安全 · 爱加密 · 娜迦 · 阿里聚安全 · 百度加固 · 网易易盾 · 几维安全 ·
+DexProtector · APKProtect(APKProtector) · AppGuard · DXShield · Kiro · NQShield · OLLVM-TTL · PangXie ·
+TongfuShield · VDog · Gemalto，外加一个通用兜底特征 `com.shell.SuperApplication`（命中时标注为「未知壳(通用包装类)」）。
+
+特征库有一半是从本机逆向工具库里的 **Detect It Easy 签名库**（`db\APK` 52 条 / `db\DEX` 29 条）机械导入的：
+DIE 的判据 `APK.isArchiveRecordPresent("lib/armeabi-v7a/libprotectClass.so")` 与上面第 1、2 类判据完全同构，
+所以搬的是**数据**而不是引擎（`die.exe` 是 6 MB 的 Windows Qt 程序，进不了 APK）。
+抽取脚本 `tools\die-import.ps1` → 全量判据 `docs\die-signatures.tsv` → 人工筛选后并入 `Packers.java`。
+选型理由、拒收了哪些判据、还能从这套工具里拿什么，见 **[`docs/tool-reuse.md`](docs/tool-reuse.md)**。
+
+> 导入时**拒收**了 DIE 里 `assets/crash`、`assets/pk`、`assets/mode` 这类泛化名字（误报机器），
+> 以及 `library_Unity` / `library_IL2CPP` 这类**框架**签名（混进来会把「用了 Unity」错报成「加了壳」）。
+> 判据要能解释「为什么是这个壳」，而不是「这个名字长得可疑」。
 
 > 表里的类名有坑，比如 `com.stub.StubApp` 是 **360 加固的老桩类**（与 `libjiagu.so` 成对出现），
 > 不是腾讯乐固（乐固用 `com.tencent.StubShell.TxAppEntry`）。这类归属错误会把一个包判成「两家壳」，
@@ -192,14 +203,17 @@ AppScope-Packer/
 │     ├─ JsonUtil.java            手写 JSON 转义（零依赖，别拼字符串手搓）
 │     └─ ExportProvider.java      只读 ContentProvider，供「分享」交出导出文件
 ├─ test/
-│  ├─ com/appscope/probe/PackerTest.java   12 条纯 JVM 用例
+│  ├─ com/appscope/probe/PackerTest.java   21 条纯 JVM 用例
 │  └─ run-tests.ps1                         javac + java 直跑，不用模拟器
 ├─ tools/
-│  └─ observe-adb.ps1             桌面侧取证：抓 12 份系统视图，按包名/uid 过滤 + 生成汇总
+│  ├─ observe-adb.ps1             桌面侧取证：抓 12 份系统视图，按包名/uid 过滤 + 生成汇总
+│  └─ die-import.ps1              把 Detect It Easy 签名库解析成可审阅的 TSV（扩表用）
 ├─ samples/
 │  └─ sample-export.desensitized.json      脱敏后的导出样例（包名全部虚构）
 └─ docs/
    ├─ detection.md                判据与厂商特征全表、扩表流程、误报/漏报备忘
+   ├─ tool-reuse.md               本机逆向工具库（D:\The Tool）哪些能搬进 APK、哪些只能留在 PC
+   ├─ die-signatures.tsv          DIE 签名库抽出的 154 条判据（含 Source 溯源列）
    ├─ observability.md            从「包里有什么」到「运行时做了什么」：L0–L3 能力矩阵
    └─ json-schema.md              导出 JSON 的字段说明
 ```
@@ -243,8 +257,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1
 ```
 
 `Packers` 只处理 `String`、不引用任何 `android.*` 类，所以匹配规则可以在桌面上秒级回归，
-不需要模拟器。12 条用例覆盖：三类判据、大小写不敏感、`.so` 版本号后缀、
-多厂商合并、同厂商多证据不拆家、近似名不误报（`ijiami.dat.bak`、`libjiagu.so.txt`、`libjiagu.socks`）、空输入。
+不需要模拟器。21 条用例覆盖：三类判据、大小写不敏感、`.so` 版本号后缀、
+多厂商合并、同厂商多证据不拆家、近似名不误报（`ijiami.dat.bak`、`libjiagu.so.txt`、`libjiagu.socks`）、空输入，
+以及 9 条专门盯「从 DIE 导入的那批判据」——其中 2 条是**反向用例**：
+DIE 里的泛化判据（`assets/crash`、`assets/pk`）必须不命中，`libil2cpp.so` / `libunity.so` 必须不算加固。
 
 **改特征表之后的固定动作**：先跑单测，再装到一台已有真实 App 的设备上看「加固分布」——
 真实样本才能暴露归属错误（把 A 家的类名记成 B 家这种事，单测按你的错误预期写会一起错）。

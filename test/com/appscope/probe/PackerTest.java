@@ -33,6 +33,28 @@ public final class PackerTest {
                 "lib/arm64-v8a/libjiagu.so.txt", "assets/libjiagu.socks"));
         expectNull("空输入", null, new ArrayList<String>());
 
+        // ---- 以下用例对应「从 DIE 签名库导入」的那批条目（docs/tool-reuse.md）----
+        expect("DIE:360 protectClass 变体", null,
+                entries("classes.dex", "lib/armeabi-v7a/libprotectClass.so"), "360加固");
+        expect("DIE:乐固 libshell-super", null,
+                entries("lib/arm64-v8a/libshell-super.2019.so"), "腾讯乐固");
+        expect("DIE:乐固 lib/<abi>/mix.dex", null,
+                entries("lib/armeabi/mix.dex"), "腾讯乐固");
+        expect("DIE:几维 libkwprotectsdk", null,
+                entries("lib/arm64-v8a/libkwprotectsdk.so"), "几维安全");
+        expect("DIE:DexProtector assets", null,
+                entries("assets/dp.arm-v8.so.dat"), "DexProtector");
+        expect("DIE:LIAPP assets", null,
+                entries("assets/liappegg.sc"), "LIAPP");
+        expect("DIE:梆梆 x86 变体", null,
+                entries("lib/x86/libdexhelper-x86.so"), "梆梆安全");
+        // DIE 里有 assets/crash、assets/pk、assets/mode、assets/virtual 这类泛化判据，故意不导入
+        expectNull("DIE 泛化判据应被拒收", null,
+                entries("assets/crash", "assets/pk", "assets/mode", "assets/virtual"));
+        // library_* 签名（Unity/IL2CPP）不是加固，故意不入表
+        expectNull("Unity/il2cpp 不算加固", null,
+                entries("lib/arm64-v8a/libil2cpp.so", "lib/arm64-v8a/libunity.so"));
+
         System.out.println(failed == 0 ? "ALL PASS" : ("FAILED " + failed));
         if (failed != 0) {
             System.exit(1);
