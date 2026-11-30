@@ -108,3 +108,33 @@ packed = df[df["packer"].notna()][["package", "packer", "packer_evidence"]]
 print(packed.to_string(index=False))
 print(df["packer"].value_counts(dropna=False))
 ```
+
+## v1.1 规划字段（尚未实现）
+
+> 下面这些字段**当前导出的 JSON 里没有**。它们对应 [`observability.md`](observability.md) 的 L1.5 / L1.6，
+> 目标是回答「它有没有在我不用的时候自己动」—— 这是静态信息永远给不出的那一类结论。
+
+### 顶层新增
+
+| 字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `usage_events_window_days` | int | 事件时间线的回溯天数（默认 7） |
+| `network_unavailable` | bool | 本机 `NetworkStatsManager` 不可用（部分 ROM 返回空），true 时下面的字节数一律为 0 且不代表没流量 |
+
+### `apps[]` 新增
+
+| 字段 | 类型 | 含义 | 来源 |
+| --- | --- | --- | --- |
+| `net_bytes_7d` | object | `{ wifi_rx, wifi_tx, mobile_rx, mobile_tx }`，单位字节 | `NetworkStatsManager` |
+| `resumes_7d` | int | 7 天内进入前台次数 | `UsageEvents` 的 `ACTIVITY_RESUMED` |
+| `background_resumes_7d` | int | **灭屏或锁屏期间**进入前台的次数（最有信息量的一个数） | `ACTIVITY_RESUMED` 与 `SCREEN_NON_INTERACTIVE`/`KEYGUARD_SHOWN` 状态配对 |
+| `foreground_services_7d` | int | 前台服务启动次数 | `FOREGROUND_SERVICE_START`（高版本才有） |
+| `last_event` | string | 最近一条相关事件，如 `2026-01-01 03:12:44 ACTIVITY_RESUMED (screen off, locked)` | `UsageEvents` |
+| `events_7d` | object[] | 明细（可选，默认不导出，避免文件过大）：`{ ts, type, screen_off, locked }` | `UsageEvents` |
+
+设计约束（实现时请守住）：
+
+1. **事件只按包聚合**，不记录通知内容、不记录输入内容 —— 保持"元数据"定位，不做内容监控；
+2. 时间线一次 `queryEvents` 扫完，和现有的一次 `ZipFile` 遍历同一思路：**别为每个包反复查询**；
+3. 高版本才有的事件类型要按 `Build.VERSION.SDK_INT` 判断，低版本只出 `resumes_7d`；
+4. 拿不到数据（未授权 / ROM 限制）时字段置 0 并置 `network_unavailable`/`notes`，**不要静默当成"没有活动"**。

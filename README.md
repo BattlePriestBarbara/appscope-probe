@@ -142,6 +142,39 @@ if (applicationInfo.className != null) 命中类名特征表 → 厂商
 | 列表行 | `标签 ⚠` + `包名 · 版本 · uid · 签名前缀 · 组件数(暴露数) · 壳:厂商 · ⚠N` |
 | 详情页 | 基本信息、风险标记、签名（SHA-256 / 主题 / 有效期）、共享签名数、**加固 / 加壳**、权限、组件与暴露清单、Authority、7 天前台时长、最近使用；可「复制全文」、可按需现算 APK SHA-256 |
 
+## 进一步：从「包里有什么」到「运行时做了什么」
+
+很自然的下一个问题：能不能记录后台应用（比如 QQ）**调用了哪些信息、对手机做了什么**？
+先把边界说清（完整分析见 [`docs/observability.md`](docs/observability.md)）：
+
+| 想看的东西 | 免 root 的 APK 能做到吗 | 靠什么 |
+| --- | --- | --- |
+| 包结构 / 加壳 / 签名 / 组件 | ✅ **已实现** | 本仓库（L0） |
+| 前台时长、最后使用时间 | ✅ 可做 | `UsageStatsManager`，需「使用情况访问」授权（L1） |
+| 前台/后台切换、锁屏期间的活动、前台服务起停 | ⚠️ 只能推断 | `UsageEvents`（L1.5，规划中） |
+| 按 uid 的流量字节 | ✅ 可做 | `NetworkStatsManager`（L1.6，规划中） |
+| 连了哪些域名 / IP | ⚠️ 需 VPN 授权 | `VpnService`（L2） |
+| 通知内容 / 屏幕内容 | ⚠️ 需通知使用权 / 无障碍，极敏感 | L2，默认不做 |
+| **进程调用了哪些 API、读了哪些文件、何时用了相机麦克风** | ❌ **做不到** | 只有 root / frida / eBPF 能看（L3） |
+
+最后一行为什么做不到：`READ_LOGS`、`DUMP`、`GET_APP_OPS_STATS` 都是 `signature|privileged` 权限，
+`/proc/<pid>` 有 hidepid + SELinux 隔离，`ptrace` 只允许同 uid —— **Android 的沙箱设计就是不让一个应用看见
+另一个应用在干什么**。这不是"还没实现"，是权限模型层面关死的门。
+
+可落地的部分做成了桌面侧只读脚本（不联网、结果只在本机）：
+
+```powershell
+# 抓 12 份系统视图（package/usagestats/netstats/alarm/jobscheduler/ps/activities/camera/audio/power/logcat），
+# 按包名与 uid 过滤，生成 summary.md 并摘出「待判读」的行
+.\tools\observe-adb.ps1 -Package com.tencent.mobileqq
+
+# 没有设备也能验证命令构造
+.\tools\observe-adb.ps1 -Package com.tencent.mobileqq -DryRun
+```
+
+它给的是**可辩护的事实**（它注册了定时唤醒 / 它在后台有流量 / 它此刻在录音），
+而不是"它偷看了你的通讯录"这种只有特权层才能下的结论。输出目录 `capture/` 已进 `.gitignore`。
+
 ## 工程结构
 
 ```
@@ -161,10 +194,13 @@ AppScope-Packer/
 ├─ test/
 │  ├─ com/appscope/probe/PackerTest.java   12 条纯 JVM 用例
 │  └─ run-tests.ps1                         javac + java 直跑，不用模拟器
+├─ tools/
+│  └─ observe-adb.ps1             桌面侧取证：抓 12 份系统视图，按包名/uid 过滤 + 生成汇总
 ├─ samples/
 │  └─ sample-export.desensitized.json      脱敏后的导出样例（包名全部虚构）
 └─ docs/
    ├─ detection.md                判据与厂商特征全表、扩表流程、误报/漏报备忘
+   ├─ observability.md            从「包里有什么」到「运行时做了什么」：L0–L3 能力矩阵
    └─ json-schema.md              导出 JSON 的字段说明
 ```
 
