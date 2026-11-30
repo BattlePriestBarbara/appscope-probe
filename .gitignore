@@ -1,0 +1,27 @@
+# ---- 产物与中间件 ----
+build/
+out/
+*.apk
+*.idsig
+
+# ---- 签名材料：绝不入库 ----
+*.keystore
+*.jks
+*.p12
+*.pfx
+
+# ---- 本地暂存区（ASCII stage，见 build.ps1） ----
+appscope-stage/
+stage/
+
+# ---- 编辑器 / 系统杂物 ----
+.vscode/
+.idea/
+*.user
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---- 本地导出数据（含真实设备上的应用清单，不入库） ----
+samples/local/
+*.local.json

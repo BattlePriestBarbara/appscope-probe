@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  前景层：应用格子 + 放大镜（108dp 画布，图形都压在中间 66dp 安全区内，
+  这样被华为/EMUI 的圆角方、圆形、或者其他 ROM 的异形裁切都不会切到主体）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 左上、右上、左下三个「应用」块 -->
+    <path
+        android:fillColor="#4FC3F7"
+        android:pathData="M34,30h11a3,3 0 0 1 3,3v11a3,3 0 0 1 -3,3h-11a3,3 0 0 1 -3,-3v-11a3,3 0 0 1 3,-3z" />
+    <path
+        android:fillColor="#81D4FA"
+        android:pathData="M53,30h11a3,3 0 0 1 3,3v11a3,3 0 0 1 -3,3h-11a3,3 0 0 1 -3,-3v-11a3,3 0 0 1 3,-3z" />
+    <path
+        android:fillColor="#4FC3F7"
+        android:pathData="M34,49h11a3,3 0 0 1 3,3v11a3,3 0 0 1 -3,3h-11a3,3 0 0 1 -3,-3v-11a3,3 0 0 1 3,-3z" />
+
+    <!-- 放大镜：圈 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5"
+        android:pathData="M63,57m-12,0a12,12 0 1,0 24,0a12,12 0 1,0 -24,0" />
+    <!-- 放大镜：手柄 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5"
+        android:pathData="M71.5,65.5L81,75" />
+</vector>

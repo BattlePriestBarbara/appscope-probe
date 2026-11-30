@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AppScope —— 只读的应用元数据侦察器（L1 层）。
+
+  它只做一件事：通过系统公开 API（PackageManager / UsageStatsManager）把设备上
+  已安装应用**本身就已经公开**的元数据整理出来，供人工分析。
+
+  三个刻意的设计约束：
+  1. 不联网（没有 INTERNET 权限），不存在把结果外传的可能；
+  2. 不 root、不注入、不读取其他应用的私有目录 —— 那是 L3 层（root/frida）的事，
+     不在本 APK 的能力范围里，也不该由「装个 APK」越过去；
+  3. QUERY_ALL_PACKAGES 是 Android 11 起枚举全部已安装包的必要声明（普通权限）。
+     系统从 Android 11 开始默认把其他包对本应用隐藏，这是隐私设计；
+     本应用通过声明该权限换取「全量清单」，因此仅适合自签侧载的自有设备，
+     不适合上架 Google Play（该权限在 Play 属敏感权限，需申报用途）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.appscope.probe"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+
+    <!-- 枚举全部已安装包（Android 11+ 必需） -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- 读取「使用情况统计」。声明只是门票，真正生效要用户在系统设置里手动开启 -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+
+    <!-- 兜底的包可见性：万一某些 ROM（含部分 EMUI/HarmonyOS 版本）对
+         QUERY_ALL_PACKAGES 另有自建白名单，这条至少保住「能启动的第三方应用」可见。
+         注意 queries 必须是 manifest 的子元素，不能放进 application。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 详情页只由本应用启动，不必导出 -->
+        <activity
+            android:name=".DetailActivity"
+            android:exported="false"
+            android:label="@string/detail_title" />
+
+        <!-- 导出 JSON 的只读出口：仅用于「分享」时把文件交给微信/邮件等，
+             不导出给其他应用直接读写（grantUriPermissions 只授予临时读权限） -->
+        <provider
+            android:name=".ExportProvider"
+            android:authorities="com.appscope.probe.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

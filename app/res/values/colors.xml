@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 自适应图标的底色：深色，保证在浅色/深色桌面壁纸上都能看清前景的浅蓝格子 -->
+    <color name="ic_launcher_background">#0F2027</color>
+</resources>

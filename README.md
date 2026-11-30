@@ -1,0 +1,254 @@
+# AppScope 侦察器 · 加固 / 加壳识别版
+
+**一个离线、只读、零依赖的 Android 应用清单侦察器。** 装到手机上，一次扫完全部已安装应用，
+告诉你每个包**是谁签的、暴露了什么组件、被哪家加固壳包过**，结果可导出 JSON 离线分析。
+
+> 为什么值得单独做一个：加固一上，静态审计基本失明 —— DEX 被抽取/加密，反编译器打开只剩一层壳。
+> 所以做逆向分析的第一步往往不是反编译，而是**先认壳**。现成方案要么联网多引擎、要么把 APK 上传到云端；
+> 这个工具把判断留在设备本机：不联网、不 root、不上传、不写系统设置。
+
+| 项目 | 值 |
+| --- | --- |
+| 应用包名 | `com.appscope.probe` |
+| 版本 | 1.0（versionCode 1） |
+| 系统范围 | minSdk 24（Android 7.0）/ targetSdk 34 |
+| 体积 | 约 40 KB（单 dex，零第三方依赖、无 AndroidX） |
+| 权限 | `QUERY_ALL_PACKAGES`、`PACKAGE_USAGE_STATS`（**没有 INTERNET**） |
+| 构建 | PowerShell + Android SDK build-tools，**不需要 Gradle** |
+
+## 能力清单
+
+| 能力 | 说明 | 在界面上 |
+| --- | --- | --- |
+| **加固 / 加壳识别** | 三类包结构特征比对 10 家主流加固厂商，给出厂商名 + 具体命中条目 | 列表行 `壳:360加固`、详情页【加固 / 加壳】、**加固分布** 对话框、顶栏 `已加壳 N` |
+| 全量枚举 | `QUERY_ALL_PACKAGES` + `<queries>` 兜底，覆盖部分 ROM 自建的包可见性白名单 | 顶栏 `应用 N 个（系统 x / 三方 y）` |
+| 签名聚类 | 按签名证书 SHA-256 分组，一眼看出哪些包同源（同平台签名/二次打包） | `签名聚类` 按钮 |
+| 风险标记 | **仅第三方**：可调试、允许备份、组件暴露、危险权限、侧载无安装器记录、已加壳 | 列表 `⚠N`、`只看有风险标记` |
+| 7 天用量 | `UsageStatsManager` 前台时长 + 最近使用时间 | 详情页 |
+| 导出 JSON | 写进应用外部目录（无存储权限），写完先自检通道再让用户点「分享」 | `导出 JSON` |
+| 现算哈希 | 详情页按需现算该 APK 的 SHA-256，与宿主 `sha256sum` 逐位一致 | 详情页 |
+
+## 先说清边界（别把它当判决书）
+
+- **不脱壳、不读 DEX 内容**：只证明「这份 APK 带某厂商的已知特征」，**不证明壳真的生效**，更不证明恶意。
+  要确认壳行为得脱壳后看 DEX —— 那是 L2/L3 的活（frida / root / 内存 dump），本工具刻意不碰。
+- **黑名单式匹配**：厂商改特征名、自研壳、把壳 `.so` 再加密 → **漏报**；
+  反之随便塞一个同名文件就能伪造特征 → **可能误报**。
+- **命中 ≠ 恶意**：正规 App 为防逆向普遍加固。政务、银行、本地生活类 App 命中是常态。
+- **系统应用只统计、不打风险标**：ROM 自家应用常带自家壳，全标会让「只看有风险」失去意义。
+- **不联网**：没有云端样本库、没有在线壳版本库，判断完全依赖内置特征表（见 [`docs/detection.md`](docs/detection.md)）。
+
+## 快速开始
+
+### 0. 前置条件
+
+| 需要 | 说明 |
+| --- | --- |
+| Android SDK | `build-tools;35.0.0`（或 `-BuildTools` 指定别的版本）与 `platforms;android-34` |
+| JDK | 11 及以上（实测 16；脚本用 `--release 11` 编译） |
+| PowerShell | 5.1（Windows 自带）即可 |
+
+### 1. 构建
+
+```powershell
+cd <本仓库目录>
+
+# 手机用的签名包 → .\build\appscope-probe-v1.0.apk
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Release -KeystorePass <自己定一个口令>
+
+# 本机模拟器自测的 debug 包
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+# 排查用：manifest 打上 debuggable=true，可 run-as 进沙箱（别装到日常手机上）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Release -Debuggable
+```
+
+流水线：`aapt2 compile/link → javac --release 11 → d8 → 把 classes.dex 手工塞进 APK → zipalign → apksigner`。
+SDK / JDK 位置用参数覆盖：`-SdkRoot`、`-Jdk`、`-StageDir`、`-BuildTools`、`-Platform`。
+
+三个硬约束（改脚本前先读）：
+
+1. **暂存目录必须是纯 ASCII**。aapt2 2.19 遇到中文路径直接报 `Failed to stat file ... android.jar`；
+   SDK 装在中文用户名下时脚本会自动用 junction 把它挂到暂存区。
+2. **调用原生工具前后要临时降 `$ErrorActionPreference`**。PowerShell 5.1 会把 stderr 的「注: ...」当成
+   `NativeCommandError` 抛出，让明明成功的构建被判失败。
+3. **`.ps1` 必须存成 UTF-8 with BOM**。PowerShell 5.1 按 ANSI 读取无 BOM 的脚本，中文注释会变乱码并报语法错误。
+
+### 2. 装到手机
+
+```powershell
+adb install -r .\build\appscope-probe-v1.0.apk
+adb shell appops set com.appscope.probe GET_USAGE_STATS allow   # 可选，等价于界面上点「使用情况授权」
+```
+
+不用电脑也行：把 APK 传到手机（微信文件传输助手 / 系统分享 / 云盘）→ 文件管理器点开安装。
+首次会问「是否允许来自此来源的应用」→ 允许；若被**纯净模式**拦下：设置 → 系统和更新 → 纯净模式 → 退出（装完可再开）。
+
+> **HarmonyOS 5.x（NEXT，纯血鸿蒙）不能装**：它不执行 Android APK，只能用 .hap 重写。
+> HarmonyOS 2/3/4 与 EMUI 9–13（底层 Android 9–12）可以。
+
+### 3. 看结果（装好、扫描完约 1 秒）
+
+1. 顶栏应出现 `· 已加壳 N`，N 与「加固分布」里的条目数一致；
+2. 点 **「加固分布」** → 按厂商归类，看「哪家壳各挂几个包」；
+3. 搜索框输入 `加固`、`壳` 或某厂商名（`360` / `乐固` / `梆梆` / `爱加密`）→ 实时筛出命中的包；
+4. 点进详情页，最下面【加固 / 加壳】给出**识别结果 + 具体命中条目**；
+5. 需要离线分析时点 `导出 JSON`，文件在 `/sdcard/Android/data/com.appscope.probe/files/`，可直接 `adb pull`。
+
+## 加固识别是怎么做的
+
+只看**包的目录结构**，三处判据，全都不需要 root、不需要网络、不需要解压数据：
+
+| # | 判据 | 典型证据 | 说明 |
+| --- | --- | --- | --- |
+| 1 | `lib/<abi>/*.so` 的文件名 | `libjiagu.so`、`libDexHelper.so`、`libshella-2.10.6.so`、`libexec.so` | 命中率最高的一类；`.so` 名全等比对，其余按前缀比对（版本号后缀不固定） |
+| 2 | `assets/` 下的条目名 | `assets/ijiami.dat`、`assets/ijiami.ajm`、`assets/libjiagu.so` | 原始 DEX 通常被加密塞在这里 |
+| 3 | `<application android:name>` 类名 | `com.stub.StubApp`、`com.secneo.apkwrapper.ApplicationWrapper`、`com.tencent.StubShell.TxAppEntry`、`s.h.e.l.l.S` | `ApplicationInfo.className` 直接给，零成本 |
+
+实现上有一处特意做的取舍：**一次 `ZipFile` 中央目录遍历同时产出 ABI 与壳特征**。
+早期版本为了拿 ABI 就单独开过一次包，加壳识别如果另开一次，几百个包的扫描时间会翻倍；
+现在条目名读完即弃（不把文件清单留在内存里），70 个包的明细阶段仍是同一量级。
+
+```
+for (entry : zip中央目录) {
+    lower = entry.toLowerCase()
+    if (lower.startsWith("lib/"))  命中 lib 特征表 → 厂商
+    else                           命中 assets 特征表 → 厂商
+}
+if (applicationInfo.className != null) 命中类名特征表 → 厂商
+同一厂商的多条证据合并（最多 3 条）：libjiagu.so × 5 个 ABI 只算一家
+多厂商同时命中 → 厂商名用 "/" 拼接（如 360加固/爱加密），并保留各自证据
+```
+
+细节（完整特征表、判据可靠性、如何新增一家厂商、已知误报案例）见 **[`docs/detection.md`](docs/detection.md)**。
+
+### 覆盖的厂商
+
+360 加固 · 腾讯乐固 · 梆梆安全 · 爱加密 · 娜迦 · 阿里聚安全 · 百度加固 · 网易易盾 · 几维安全 · DexProtector，
+外加一个通用兜底特征 `com.shell.SuperApplication`（命中时标注为「未知壳(通用包装类)」）。
+
+> 表里的类名有坑，比如 `com.stub.StubApp` 是 **360 加固的老桩类**（与 `libjiagu.so` 成对出现），
+> 不是腾讯乐固（乐固用 `com.tencent.StubShell.TxAppEntry`）。这类归属错误会把一个包判成「两家壳」，
+> 所以新增/修改特征时**务必用真实样本回归一次**，别凭印象写。
+
+## 界面说明
+
+| 区域 | 内容 |
+| --- | --- |
+| 状态栏 | 设备型号 / API、应用总数（系统 / 三方）、带风险标记数、**已加壳数**、共享签名组数、使用权限状态、分阶段耗时 |
+| 搜索 | 应用名 / 包名 / 签名 SHA-256 前 8 位 / **加固厂商名**，实时过滤 |
+| 只看有风险标记 | 勾选后只保留被打标的应用（仅第三方） |
+| 动作按钮 | 重新扫描 / 签名聚类 / **加固分布** / 导出 JSON / 使用情况授权 |
+| 列表行 | `标签 ⚠` + `包名 · 版本 · uid · 签名前缀 · 组件数(暴露数) · 壳:厂商 · ⚠N` |
+| 详情页 | 基本信息、风险标记、签名（SHA-256 / 主题 / 有效期）、共享签名数、**加固 / 加壳**、权限、组件与暴露清单、Authority、7 天前台时长、最近使用；可「复制全文」、可按需现算 APK SHA-256 |
+
+## 工程结构
+
+```
+AppScope-Packer/
+├─ build.ps1                      无 Gradle 构建脚本（aapt2/javac/d8/zipalign/apksigner）
+├─ app/
+│  ├─ AndroidManifest.xml         权限只有 QUERY_ALL_PACKAGES + PACKAGE_USAGE_STATS
+│  ├─ res/                        自适应图标 + strings/colors
+│  └─ src/com/appscope/probe/
+│     ├─ MainActivity.java        列表 / 搜索 / 风险筛选 / 加固分布 / 签名聚类 / 导出
+│     ├─ DetailActivity.java      单应用详情（含【加固 / 加壳】段与现算哈希）
+│     ├─ Scanner.java             枚举、风险规则、用量统计、一次 ZipFile 遍历（ABI + 壳）
+│     ├─ Packers.java             ★ 加固 / 加壳特征表与匹配逻辑（纯 String，可单测）
+│     ├─ AppRecord.java           数据模型 + 详情文本 + JSON 序列化片段
+│     ├─ JsonUtil.java            手写 JSON 转义（零依赖，别拼字符串手搓）
+│     └─ ExportProvider.java      只读 ContentProvider，供「分享」交出导出文件
+├─ test/
+│  ├─ com/appscope/probe/PackerTest.java   12 条纯 JVM 用例
+│  └─ run-tests.ps1                         javac + java 直跑，不用模拟器
+├─ samples/
+│  └─ sample-export.desensitized.json      脱敏后的导出样例（包名全部虚构）
+└─ docs/
+   ├─ detection.md                判据与厂商特征全表、扩表流程、误报/漏报备忘
+   └─ json-schema.md              导出 JSON 的字段说明
+```
+
+## 导出 JSON
+
+顶层多了 `packer_groups`，每个 app 里多了 `packer` / `packer_evidence`：
+
+```json
+{
+  "tool": "AppScope", "version": "1.0", "generated_at": "...",
+  "device": { "model": "...", "sdk": 34 },
+  "usage_access": true,
+  "app_count": 3,
+  "packer_groups": [
+    { "packer": "360加固", "count": 1, "packages": ["com.example.packed.app"] }
+  ],
+  "apps": [
+    { "package": "com.example.packed.app", "label": "示例加固应用",
+      "version_name": "2.0.27", "version_code": 201, "uid": 10051,
+      "packer": "360加固",
+      "packer_evidence": "assets/libjiagu.so；application = com.stub.StubApp",
+      "risks": ["已加壳(360加固)：DEX 被加密，静态审计需先脱壳", "..."]
+    },
+    { "package": "com.example.clean.app", "label": "示例普通应用",
+      "packer": null, "packer_evidence": "" }
+  ]
+}
+```
+
+- `packer` 未命中时是 **`null`**（不是空串），便于 pandas 里 `df.packer.isna()` 直接过滤；
+- `packer_evidence` 用「；」拼接多条证据，**最多 3 条**（同一个 `.so` 在 5 个 ABI 下不该算 5 条）；
+- 多厂商同时命中时 `packer` 形如 `360加固/爱加密`；
+- 完整字段表见 [`docs/json-schema.md`](docs/json-schema.md)，可直接运行的样例见
+  [`samples/sample-export.desensitized.json`](samples/sample-export.desensitized.json)。
+
+## 测试
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1
+```
+
+`Packers` 只处理 `String`、不引用任何 `android.*` 类，所以匹配规则可以在桌面上秒级回归，
+不需要模拟器。12 条用例覆盖：三类判据、大小写不敏感、`.so` 版本号后缀、
+多厂商合并、同厂商多证据不拆家、近似名不误报（`ijiami.dat.bak`、`libjiagu.so.txt`、`libjiagu.socks`）、空输入。
+
+**改特征表之后的固定动作**：先跑单测，再装到一台已有真实 App 的设备上看「加固分布」——
+真实样本才能暴露归属错误（把 A 家的类名记成 B 家这种事，单测按你的错误预期写会一起错）。
+
+端到端自测建议顺序：
+
+1. `-Release` 构建 → `aapt2 dump badging` 确认无 `application-debuggable`；
+2. `apksigner verify -v` 退出码 0（v2/v3 均通过）；
+3. `adb install -r` → 启动 → 无 FATAL；
+4. 顶栏 `已加壳 N` 与「加固分布」条目数一致；搜索厂商名能筛出同样的包；
+5. 导出 JSON → `ConvertFrom-Json` 解析通过 → 核对 `packer` / `packer_evidence` / `packer_groups` 三类字段。
+
+## 常见问题
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| aapt2 报 `Failed to stat file ... android.jar` | 路径含中文（用户名是中文时 SDK 默认就在中文路径下）。脚本会把 SDK junction 到 ASCII 暂存区；自建目录时也保持纯 ASCII |
+| d8/apksigner 报 `JAVA_HOME is set to an invalid directory` | `JAVA_HOME` 指向了已删除的 JDK。用 `-Jdk 'C:\Program Files\Java\jdk-16'` 指定 |
+| 脚本报「字符串缺少终止符」等语法错 | `.ps1` 被存成了 UTF-8 无 BOM，PowerShell 5.1 按 ANSI 读中文注释。改存 UTF-8 with BOM |
+| 手机上覆盖安装失败（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`） | 两次构建用的签名密钥不同。用 `-Keystore` 复用同一个 keystore，或先卸载再装（会清掉导出目录） |
+| 7 天用量全是 0 | 没授权。点「使用情况授权」跳到系统设置打开开关（华为：设置 → 应用 → 应用管理 → ⋮ 特殊访问权限 → 使用情况访问） |
+| 应用列表比预期少 | 部分 ROM 对 `QUERY_ALL_PACKAGES` 另有白名单；manifest 里的 `<queries>` 兜底只能保住「带启动器入口」的应用 |
+| 「加固分布」是空的 | 这台设备上装的 App 都没有命中内置特征（自研壳/改名壳会漏）—— 不是故障 |
+| 首次扫描要好几秒 | 首次冷启动要做 JIT + 首次 `queryUsageStats`；之后同一台机器稳定在 1 秒内 |
+
+## 脱敏声明
+
+本仓库**刻意不含**下列内容，公开/分享前也请不要补进去：
+
+- 真实设备的序列号、IMEI、机型标识、局域网地址；
+- 任何用户目录绝对路径（`C:\Users\<用户名>\...`）、内网工程名；
+- 真实设备的应用清单与导出 JSON 原件（`samples/` 里的包名、标签全部虚构，域名一律 `com.example.*`）；
+- 签名密钥（`*.keystore` / `*.jks`）、口令、证书指纹 —— `.gitignore` 已排除，构建脚本也不再写死口令；
+- 真实样本的包名与截图里的应用列表（文档中只保留「厂商 + 证据条目」这类公开特征）。
+
+密钥自己保管：`-Release` 首次构建会生成 `appscope-release.keystore`（默认在暂存区，并复制到 `build\`）。
+**换了密钥，手机上就只能卸载重装**，导出目录里的历史 JSON 也会一起没。
+
+## 免责
+
+仅供**自有设备**上的合规自查、以及加固/加壳技术的学习研究使用。
+它不提供脱壳能力，也不绕过任何安全机制；因使用本工具产生的任何后果由使用者自行承担。
+本仓库未声明开源许可证（保留所有权利），如需复用请先联系作者。
