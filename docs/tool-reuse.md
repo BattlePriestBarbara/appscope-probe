@@ -14,7 +14,7 @@
 | 工具 / 资产 | 桶 | 一句话 |
 | --- | --- | --- |
 | `01-Disassembly-Debug\RE-Toolkit\DIE\db\APK`（52 条）· `db\DEX`（29 条） | **A ✅ 已落地** | 判据就是「包内是否存在某条目」，与 `Packers.java` 同构，已导入 Lib 27 条 / Assets 48 条 |
-| DIE `db\DEX` 里的 `isDexStringPresent`（26 条） | **A（待做）** | 需要 classes.dex 字符串池读取器（~120 行纯 Java），判据已在 TSV 里备好 |
+| DIE `db\DEX` 里的 `isDexStringPresent`（26 条） | **A ✅ 已落地** | `DexSurface` 读 DEX 字符串池，收了 18 条到 `SurfaceRules.DEX_PACKER`（详情页按需，见 [`call-surface.md`](call-surface.md)） |
 | DIE `db\ELF`（43 条） | **A（待做）** | 要解析 .so 的 section/字符串表，工作量大、收益中等 |
 | `11-Web-JS-Analysis\rules\web_js.yar`（12 条组合规则）+ 能力分类 | **A（P2）** | APK 里 `assets/**.js` 可直接扫，规则改写成 Java 正则 |
 | `07-Malware-Forensics\MVT`（Android 取证清单） | **A（借清单）** | 已体现在 `tools/observe-adb.ps1` 的 12 项抓取里 |
@@ -48,7 +48,7 @@ function detect() {
 | --- | --- |
 | `lib/armeabi-v7a/libprotectClass.so` | `{"libprotectclass.so", "360加固"}`（只看文件名） |
 | `assets/dp.arm-v8.so.dat` | `{"assets/dp.arm-v8.so.dat", "DexProtector"}`（全路径，全等比对） |
-| `DEX.isDexStringPresent("Lcom/tencent/StubShell/TxAppEntry;")` | 待 v1.1：读 DEX 字符串池 |
+| `DEX.isDexStringPresent("Lcom/tencent/StubShell/TxAppEntry;")` | `{"Lcom/tencent/StubShell/TxAppEntry;", "腾讯乐固"}`（`SurfaceRules.DEX_PACKER`，详情页按需扫字符串池） |
 
 ### 1.2 抽取 → 筛选 → 入库的流水线
 
@@ -81,9 +81,9 @@ function detect() {
 | 新增 `assets/` 全路径判据 | 48 条（爱加密 `ijm_lib/*`、DexProtector `dp.*.so.dat`、LIAPP `liappegg.sc`、VDog `main000/lib{h,v}dog.so`、APKProtector `ap.src/*` 等） |
 | 新增单元测试 | 9 条（7 条正例 + 2 条「该拒收的必须不命中」） |
 
-## 2. A 类待做：还能从这套工具里拿的三块
+## 2. A 类：还能从这套工具里拿的（P1 已落地，P2/P3 待做）
 
-### 2.1 DEX 字符串池判据（P1，性价比最高）
+### 2.1 DEX 字符串池判据（P1，✅ 已落地）
 
 DIE 的 `db\DEX` 里有 26 条 `isDexStringPresent` 判据，例如：
 
@@ -104,6 +104,15 @@ bDetected = DEX.isDexStringPresent("/.jiagu");
 2. 解析 DEX 头：`string_ids_size`（偏移 0x38）、`string_ids_off`（0x3C）；
 3. 逐条 `string_data_item`：uleb128 长度 + MUTF-8 字节，直接在其中搜特征串；
 4. 命中即产出与现有 `Packers.Hit` 同构的证据（`dex string: Lcom/tencent/StubShell/TxAppEntry;`）。
+
+**落地情况**（v1.0，实现在 `DexSurface` + `SurfaceRules.DEX_PACKER`）：
+
+- 26 条里收 18 条，拒收 `apkFilePath`、`nsecure`、`ALLATORIxDEMO`（混淆器）、`com.unicom.dcLoader`（SDK）
+  这类泛化或非加固判据；
+- 上限比原计划宽（单个 dex 24 MB / 合计 64 MB / 最多 12 个 dex），因为顺手把调用面分析也做了，
+  一次遍历同时出「能力 / SDK / 域名 / IP / 壳字符串」，不必为壳判据单开一条读盘路径；
+- **放在详情页按需触发**，不进列表扫描（10 MB dex 约 1~3 秒，塞进首屏会毁掉体验）；
+- 实测：55 KB dex 35 ms、2.5 MB dex 146 ms（桌面 JDK 16）。
 
 **风险**：真加固的包 DEX 是加密的，字符串池本身也是乱的 → 命中率取决于「壳是否只加密了代码段」。
 所以它是**补充判据**，不能替代包结构判据；拿不到就明说"未命中"，别当成"没有壳"。
@@ -199,7 +208,7 @@ cd D:\AppScope-Packer
 
 | 优先级 | 事项 | 依据（本机已有素材） | 预估 |
 | --- | --- | --- | --- |
-| **P1** | `classes.dex` 字符串池判据 | DIE `db\DEX` 26 条 `isDexStringPresent` 已抽进 TSV | 1 个新类 ~120 行 + 上限 4 MB 读盘 |
+| **P1** | `classes.dex` 字符串池判据 | DIE `db\DEX` 26 条 `isDexStringPresent` 已抽进 TSV | ✅ v1.0 完成（`DexSurface`，顺带出了调用面分析） |
 | P1.5 | `.so` 字符串表判据 | DIE `db\ELF` 43 条 | 约 P1 的 3–4 倍 |
 | P2 | `assets/**.js` 规则扫描 | `11-Web-JS-Analysis\rules\web_js.yar` 12 条 | YARA 语法改 Java 正则 |
 | P2 | 组合打分替代「命中即报」 | capa 的规则组合方法论 | 改 `Packers.detect` 返回结构（要连带改 UI） |
@@ -209,5 +218,5 @@ cd D:\AppScope-Packer
 ## 8. 一句话
 
 **能进 APK 的是判据，不是工具。** 154 条判据里 75 条已经进包（`lib` 27 + `assets` 48），
-26 条等 DEX 字符串池，其余按第 1.3 节的拒收清单丢掉；
+18 条 DEX 字符串判据也跟着 `DexSurface` 落地（详情页按需），其余按第 1.3 节的拒收清单丢掉；
 而 `die.exe`、`yara64.exe`、`frida`、`jadx`、`Ghidra` 这些工具本体，正确答案是留在 PC 上。

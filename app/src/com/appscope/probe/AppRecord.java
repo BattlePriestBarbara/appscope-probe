@@ -178,6 +178,8 @@ public class AppRecord {
         sb.append("路径  ").append(sourceDir).append('\n');
         sb.append("大小  ").append(JsonUtil.humanBytes(apkSize)).append('\n');
         sb.append("哈希  点下方按钮按需计算（全量算哈希会让扫描慢一个数量级）\n");
+        sb.append("调用面  点「分析 DEX 调用面」按需解析 classes*.dex：\n");
+        sb.append("        引用了哪些敏感 API / 集成哪些 SDK / 连哪些域名 —— 是「引用」不是「调用」\n");
 
         sb.append("\n【使用情况】\n");
         if (fg7d <= 0 && lastUsed <= 0) {

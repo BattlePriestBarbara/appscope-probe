@@ -23,8 +23,10 @@ import java.io.File;
 /**
  * 详情页：一个等宽 TextView 直接显示 AppRecord.toDetailText()。
  *
- * APK 哈希按需计算 —— 主界面全量扫描时刻意不算，否则首屏会从百毫秒级劣化到分钟级；
- * 取证时真正需要完整性的通常只有少数几个包，所以在详情页给一个按钮更合理。
+ * 两个重活都按需触发，因为它们在主界面全量扫描时会带来数量级的劣化：
+ *   · 计算 APK SHA-256（整包读取，几十 MB 级 IO）；
+ *   · 分析 DEX 调用面（解 classes*.dex 的符号表，见 DexSurface）。
+ * 取证时真正需要深挖的通常只有少数几个包，所以在详情页给按钮比在列表页预计算合理。
  */
 public class DetailActivity extends Activity {
 
@@ -34,9 +36,11 @@ public class DetailActivity extends Activity {
 
     private TextView bodyView;
     private Button hashButton;
+    private Button surfaceButton;
     private String apkPath;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean hashing;
+    private boolean analyzing;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -91,6 +95,19 @@ public class DetailActivity extends Activity {
         bar.addView(copy, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(bar);
+
+        surfaceButton = new Button(this);
+        surfaceButton.setText("分析 DEX 调用面（API / SDK / 域名）");
+        surfaceButton.setTextSize(12f);
+        surfaceButton.setAllCaps(false);
+        surfaceButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                analyzeSurface();
+            }
+        });
+        root.addView(surfaceButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         bodyView = new TextView(this);
         bodyView.setText(text);
@@ -156,6 +173,61 @@ public class DetailActivity extends Activity {
                 });
             }
         }, "appscope-sha256").start();
+    }
+
+    /**
+     * 按需分析 DEX 调用面。
+     *
+     * 放在后台线程：一个 10 MB 的 classes.dex 解完四张表 + 扫 6~8 万条字符串大约
+     * 几百毫秒到两秒（视机型和 dex 大小），放主线程会触发 ANR 阈值。
+     * 重复点按钮不会起第二个线程（analyzing 挡住），分析完按钮文案改成「重新分析」。
+     */
+    private void analyzeSurface() {
+        if (analyzing) {
+            return;
+        }
+        if (apkPath == null || apkPath.isEmpty()) {
+            Toast.makeText(this, "没有 APK 路径（可能是 split / 系统包）", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final File f = new File(apkPath);
+        if (!f.isFile() || !f.canRead()) {
+            Toast.makeText(this, "读不到 APK 文件：" + apkPath, Toast.LENGTH_LONG).show();
+            return;
+        }
+        analyzing = true;
+        surfaceButton.setEnabled(false);
+        surfaceButton.setText("分析中…（大包可能要几秒）");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                DexSurface.Report report = null;
+                Throwable bad = null;
+                try {
+                    report = DexSurface.analyzeApk(f);
+                } catch (Throwable t) {
+                    bad = t;
+                }
+                final DexSurface.Report frep = report;
+                final Throwable fbad = bad;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        analyzing = false;
+                        surfaceButton.setEnabled(true);
+                        surfaceButton.setText("重新分析 DEX 调用面");
+                        if (fbad != null || frep == null) {
+                            Toast.makeText(DetailActivity.this,
+                                    "分析失败：" + fbad, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        bodyView.append("\n" + frep.toText());
+                        Toast.makeText(DetailActivity.this,
+                                "已追加到正文末尾（" + frep.ms + " ms）", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        }, "appscope-dex").start();
     }
 
 }

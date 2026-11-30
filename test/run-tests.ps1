@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
-  Packers.detect 的纯 JVM 单元测试（不碰 Android SDK、不碰 Gradle）。
+  Packers.detect 与 DexSurface 的纯 JVM 单元测试（不碰 Android SDK、不碰 Gradle）。
 
 .DESCRIPTION
-  只编译两个文件：app\src\...\Packers.java 与 test\com\appscope\probe\PackerTest.java，
-  用 javac + java 直接跑。因为 Packers 只有 String 处理、不引用任何 android.* 类，
-  所以能在桌面上秒级验证匹配规则，不用装模拟器。
+  只编译 app\src 里的 Packers.java / SurfaceRules.java / DexSurface.java 与 test 下的两个测试类，
+  用 javac + java 直接跑。这几份代码只有字符串与字节处理、不引用任何 android.* 类，
+  所以能在桌面上秒级验证判据与 DEX 解析，不用装模拟器、不用真机。
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1
@@ -29,18 +29,27 @@ if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
 $sources = @(
+    (Join-Path $proj 'app\src\com\appscope\probe\JsonUtil.java'),
     (Join-Path $proj 'app\src\com\appscope\probe\Packers.java'),
-    (Join-Path $here 'com\appscope\probe\PackerTest.java')
+    (Join-Path $proj 'app\src\com\appscope\probe\SurfaceRules.java'),
+    (Join-Path $proj 'app\src\com\appscope\probe\DexSurface.java'),
+    (Join-Path $here 'com\appscope\probe\PackerTest.java'),
+    (Join-Path $here 'com\appscope\probe\DexSurfaceTest.java')
 )
 foreach ($s in $sources) { if (-not (Test-Path $s)) { throw "缺少源文件：$s" } }
 
-Write-Host "[1/2] javac" -ForegroundColor Yellow
+Write-Host "[1/3] javac" -ForegroundColor Yellow
 & $javac -encoding UTF-8 -d $outDir $sources
 if ($LASTEXITCODE -ne 0) { throw 'javac 失败' }
 
-Write-Host "[2/2] run" -ForegroundColor Yellow
-& $java '-cp' $outDir 'com.appscope.probe.PackerTest'
-$rc = $LASTEXITCODE
-if ($rc -ne 0) { throw "单元测试未全部通过（exit=$rc）" }
+# 两个测试类各自是一个 main，任何一个非 0 都算失败
+$mains = @('com.appscope.probe.PackerTest', 'com.appscope.probe.DexSurfaceTest')
+$step = 2
+foreach ($m in $mains) {
+    Write-Host "[$step/3] run $m" -ForegroundColor Yellow
+    & $java '-cp' $outDir $m
+    if ($LASTEXITCODE -ne 0) { throw "单元测试未全部通过（$m exit=$LASTEXITCODE）" }
+    $step++
+}
 Write-Host '单元测试全部通过' -ForegroundColor Green
 exit 0

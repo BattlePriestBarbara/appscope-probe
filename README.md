@@ -27,11 +27,15 @@
 | 7 天用量 | `UsageStatsManager` 前台时长 + 最近使用时间 | 详情页 |
 | 导出 JSON | 写进应用外部目录（无存储权限），写完先自检通道再让用户点「分享」 | `导出 JSON` |
 | 现算哈希 | 详情页按需现算该 APK 的 SHA-256，与宿主 `sha256sum` 逐位一致 | 详情页 |
+| **DEX 调用面分析** | 详情页按需解 `classes*.dex` 的符号表（type/method/field ids + 字符串池），列出**引用了哪些敏感 API、集成哪些 SDK、连哪些域名/IP、命中哪些壳字符串**；纯 Java 零依赖、不联网（[`docs/call-surface.md`](docs/call-surface.md)） | 详情页「分析 DEX 调用面」 |
 
 ## 先说清边界（别把它当判决书）
 
-- **不脱壳、不读 DEX 内容**：只证明「这份 APK 带某厂商的已知特征」，**不证明壳真的生效**，更不证明恶意。
+- **不脱壳、不执行目标代码**：加固识别只证明「这份 APK 带某厂商的已知特征」，**不证明壳真的生效**，更不证明恶意。
   要确认壳行为得脱壳后看 DEX —— 那是 L2/L3 的活（frida / root / 内存 dump），本工具刻意不碰。
+- **调用面分析读的是「符号表」，不是「行为」**：它只解 `type_ids` / `method_ids` / `field_ids` 与字符串池，
+  不解字节码、不还原控制流。所以「引用了 `getDeviceId`」≠「调用了 `getDeviceId`」，
+  也给不出调用次数与顺序；加固包的业务 DEX 被加密抽取时，这里可能只剩壳自己的引用面。
 - **黑名单式匹配**：厂商改特征名、自研壳、把壳 `.so` 再加密 → **漏报**；
   反之随便塞一个同名文件就能伪造特征 → **可能误报**。
 - **命中 ≠ 恶意**：正规 App 为防逆向普遍加固。政务、银行、本地生活类 App 命中是常态。
@@ -151,7 +155,7 @@ DIE 的判据 `APK.isArchiveRecordPresent("lib/armeabi-v7a/libprotectClass.so")`
 | 只看有风险标记 | 勾选后只保留被打标的应用（仅第三方） |
 | 动作按钮 | 重新扫描 / 签名聚类 / **加固分布** / 导出 JSON / 使用情况授权 |
 | 列表行 | `标签 ⚠` + `包名 · 版本 · uid · 签名前缀 · 组件数(暴露数) · 壳:厂商 · ⚠N` |
-| 详情页 | 基本信息、风险标记、签名（SHA-256 / 主题 / 有效期）、共享签名数、**加固 / 加壳**、权限、组件与暴露清单、Authority、7 天前台时长、最近使用；可「复制全文」、可按需现算 APK SHA-256 |
+| 详情页 | 基本信息、风险标记、签名（SHA-256 / 主题 / 有效期）、共享签名数、**加固 / 加壳**、权限、组件与暴露清单、Authority、7 天前台时长、最近使用；可「复制全文」、可按需现算 APK SHA-256、可按需**分析 DEX 调用面**（结果追加到正文末尾） |
 
 ## 进一步：从「包里有什么」到「运行时做了什么」
 
@@ -166,7 +170,8 @@ DIE 的判据 `APK.isArchiveRecordPresent("lib/armeabi-v7a/libprotectClass.so")`
 | 按 uid 的流量字节 | ✅ 可做 | `NetworkStatsManager`（L1.6，规划中） |
 | 连了哪些域名 / IP | ⚠️ 需 VPN 授权 | `VpnService`（L2） |
 | 通知内容 / 屏幕内容 | ⚠️ 需通知使用权 / 无障碍，极敏感 | L2，默认不做 |
-| **进程调用了哪些 API、读了哪些文件、何时用了相机麦克风** | ❌ **做不到** | 只有 root / frida / eBPF 能看（L3） |
+| **引用了哪些敏感 API / SDK / 连哪些域名（静态）** | ✅ **已实现** | `DexSurface` 解 DEX 符号表（详情页按需，见 [`docs/call-surface.md`](docs/call-surface.md)） |
+| **进程运行时调用了哪些 API、读了哪些文件、何时用了相机麦克风** | ❌ **做不到** | 只有 root / frida / eBPF 能看（L3） |
 
 最后一行为什么做不到：`READ_LOGS`、`DUMP`、`GET_APP_OPS_STATS` 都是 `signature|privileged` 权限，
 `/proc/<pid>` 有 hidepid + SELinux 隔离，`ptrace` 只允许同 uid —— **Android 的沙箱设计就是不让一个应用看见
@@ -199,12 +204,15 @@ AppScope-Packer/
 │     ├─ DetailActivity.java      单应用详情（含【加固 / 加壳】段与现算哈希）
 │     ├─ Scanner.java             枚举、风险规则、用量统计、一次 ZipFile 遍历（ABI + 壳）
 │     ├─ Packers.java             ★ 加固 / 加壳特征表与匹配逻辑（纯 String，可单测）
+│     ├─ SurfaceRules.java        ★ 调用面判据表：能力 / SDK / 壳字符串 / 反分析串（纯 String）
+│     ├─ DexSurface.java          ★ DEX 符号表解析：能力、SDK、域名、IP、壳线索（纯 Java，可单测）
 │     ├─ AppRecord.java           数据模型 + 详情文本 + JSON 序列化片段
 │     ├─ JsonUtil.java            手写 JSON 转义（零依赖，别拼字符串手搓）
 │     └─ ExportProvider.java      只读 ContentProvider，供「分享」交出导出文件
 ├─ test/
-│  ├─ com/appscope/probe/PackerTest.java   21 条纯 JVM 用例
-│  └─ run-tests.ps1                         javac + java 直跑，不用模拟器
+│  ├─ com/appscope/probe/PackerTest.java      21 条纯 JVM 用例
+│  ├─ com/appscope/probe/DexSurfaceTest.java  30 条纯 JVM 用例（手搓最小 DEX）
+│  └─ run-tests.ps1                           javac + java 直跑，不用模拟器
 ├─ tools/
 │  ├─ observe-adb.ps1             桌面侧取证：抓 12 份系统视图，按包名/uid 过滤 + 生成汇总
 │  └─ die-import.ps1              把 Detect It Easy 签名库解析成可审阅的 TSV（扩表用）
@@ -212,6 +220,7 @@ AppScope-Packer/
 │  └─ sample-export.desensitized.json      脱敏后的导出样例（包名全部虚构）
 └─ docs/
    ├─ detection.md                判据与厂商特征全表、扩表流程、误报/漏报备忘
+   ├─ call-surface.md              DEX 调用面分析：能答/不能答、解析流程、判据表、实测与校准记录
    ├─ tool-reuse.md               本机逆向工具库（D:\The Tool）哪些能搬进 APK、哪些只能留在 PC
    ├─ die-signatures.tsv          DIE 签名库抽出的 154 条判据（含 Source 溯源列）
    ├─ observability.md            从「包里有什么」到「运行时做了什么」：L0–L3 能力矩阵
@@ -256,11 +265,18 @@ AppScope-Packer/
 powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1
 ```
 
-`Packers` 只处理 `String`、不引用任何 `android.*` 类，所以匹配规则可以在桌面上秒级回归，
-不需要模拟器。21 条用例覆盖：三类判据、大小写不敏感、`.so` 版本号后缀、
+`Packers` 与 `DexSurface` 都只处理 `String` / `byte[]`、不引用任何 `android.*` 类，所以判据与解析器
+可以在桌面上秒级回归，不需要模拟器。当前 **51 条**用例（21 + 30）。
+
+`PackerTest`（21 条）覆盖：三类判据、大小写不敏感、`.so` 版本号后缀、
 多厂商合并、同厂商多证据不拆家、近似名不误报（`ijiami.dat.bak`、`libjiagu.so.txt`、`libjiagu.socks`）、空输入，
 以及 9 条专门盯「从 DIE 导入的那批判据」——其中 2 条是**反向用例**：
 DIE 里的泛化判据（`assets/crash`、`assets/pk`）必须不命中，`libil2cpp.so` / `libunity.so` 必须不算加固。
+
+`DexSurfaceTest`（30 条）用手搓的最小 DEX（0x70 头 + 四张表 + `string_data_item`）覆盖：
+五类能力、SDK、域名、IP（含 URL 里的 IP 与非 IPv4 噪声）、top 包榜、数组描述符、加固串、反分析串、
+正文渲染，以及畸形输入（过短文件 / magic 不符 / 声明 2^30 条 `string_ids` / 坏 dex / `classes0.dex`）、
+多 dex 按序号解析、跨 dex 计数累加与符号去重。
 
 **改特征表之后的固定动作**：先跑单测，再装到一台已有真实 App 的设备上看「加固分布」——
 真实样本才能暴露归属错误（把 A 家的类名记成 B 家这种事，单测按你的错误预期写会一起错）。
@@ -271,7 +287,10 @@ DIE 里的泛化判据（`assets/crash`、`assets/pk`）必须不命中，`libil
 2. `apksigner verify -v` 退出码 0（v2/v3 均通过）；
 3. `adb install -r` → 启动 → 无 FATAL；
 4. 顶栏 `已加壳 N` 与「加固分布」条目数一致；搜索厂商名能筛出同样的包；
-5. 导出 JSON → `ConvertFrom-Json` 解析通过 → 核对 `packer` / `packer_evidence` / `packer_groups` 三类字段。
+5. 导出 JSON → `ConvertFrom-Json` 解析通过 → 核对 `packer` / `packer_evidence` / `packer_groups` 三类字段；
+6. 详情页点「分析 DEX 调用面」：对**本工具自己**应报出「反射 ← `Field.get`」「读取已安装应用 ←
+   `getInstalledPackages`」（这两个是本项目真在用的 API）；对加固包至少要能跑完不崩
+   （业务 DEX 被加密时可能只剩壳的引用面，正文会写明「未命中不代表没有该能力」）。
 
 ## 常见问题
 

@@ -23,8 +23,9 @@ import java.util.Locale;
  *   · 另一部分是从 Detect It Easy 的签名库机械导入的 —— DIE 的判据是
  *     APK.isArchiveRecordPresent("lib/armeabi-v7a/libprotectClass.so")，与本表的文件名匹配同构，
  *     抽取脚本 tools/die-import.ps1，全量结果 docs/die-signatures.tsv，选型说明 docs/tool-reuse.md。
- *   · DIE 里更复杂的判据（读头字节、比对入口点、DEX 字符串池）搬不过来：前者需要 die.exe 本体，
- *     后者要读 classes.dex 的字符串池（26 条现成判据已在 TSV 里等着，属于 v1.1）。
+ *   · DIE 里更复杂的判据（读头字节、比对入口点）搬不过来，前者需要 die.exe 本体；
+ *   · DEX 字符串池那一类判据不进本表：它要读 classes.dex，每个包都多付一次读盘 + 解析成本，
+ *     所以放在 DexSurface 里按需触发（详情页按钮），收录在 SurfaceRules.DEX_PACKER。
  *   · DIE 的 library_* 签名（Unity / IL2CPP / SandHook / UnicomSDK）不是加固，是框架或 SDK，
  *     不入本表 —— 混进来只会把「用了 Unity」错报成「加了壳」。
  */
