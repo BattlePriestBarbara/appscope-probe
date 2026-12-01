@@ -33,6 +33,8 @@ $sources = @(
     (Join-Path $proj 'app\src\com\appscope\probe\Packers.java'),
     (Join-Path $proj 'app\src\com\appscope\probe\SurfaceRules.java'),
     (Join-Path $proj 'app\src\com\appscope\probe\DexSurface.java'),
+    # AppRecord 也不引用 android.*，拉进来才能测「导出 JSON 里 apps[] 的真实形状」
+    (Join-Path $proj 'app\src\com\appscope\probe\AppRecord.java'),
     (Join-Path $here 'com\appscope\probe\PackerTest.java'),
     (Join-Path $here 'com\appscope\probe\DexSurfaceTest.java')
 )

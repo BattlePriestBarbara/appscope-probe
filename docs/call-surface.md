@@ -97,6 +97,31 @@ ZipFile(只读) ─┬─ dexOrdinal() 过滤 classes.dex / classes2.dex / …�
 按这个量级，真实 App（10~20 MB dex）在手机上大约 1~3 秒 —— 所以它必须是**详情页按需**，
 不能挂在列表扫描里（那会让首屏从百毫秒级劣化到分钟级，和「现算哈希」是同一个理由）。
 
+## 导出进 JSON：两个按钮，两种成本
+
+详情页的按钮是「看一个包」，导出是「看所有包」，后者必须由用户显式选择：
+
+| 导出方式 | 做什么 | 耗时（150 包量级） | JSON 里的 `call_surface` |
+| --- | --- | --- | --- |
+| 快速 | 只写元数据，完全不解 DEX | 1~2 秒 | 每个 app 都是 `null` |
+| 含调用面 | 逐包解 `classes*.dex` | 分钟级 | 对象，字段见 [`json-schema.md`](json-schema.md) |
+
+实现要点（都在 `Scanner.exportJson(ctx, result, progress)` 里）：
+
+1. **不默认开**：与「APK SHA-256 按需算」同一条原则 —— 重活由用户点。导出对话框把两种成本的
+   量级直接写在文案上，不让用户猜。
+2. **先算完再写盘**：先把所有报告算进内存，再一次性拼 JSON，中途失败不会留下半成品文件。
+3. **读不到也写进去**：split APK / 系统包读不到路径时写
+   `{"parsed": false, "error": "读不到 APK：…"}`，下游才能区分「没分析」和「分析了但没权限」，
+   不会把一整批包误当成「静态上很干净」。
+4. **进程内 LRU 缓存（32 条）**：详情页刚分析过的包，导出时直接复用；键是
+   `绝对路径|大小|mtime`，应用更新后自然失效。只在内存里，进程结束即消失。
+5. **进度回主线程**：`Scanner.ExportProgress.onSurface` 在后台线程被调用，`MainActivity` 用
+   `runOnUiThread` 改状态栏（直接改会抛 `CalledFromWrongThread`）。
+
+体积参考：调用面对象通常 1~4 KB/包（`symbols` 截到 40 条），150 个包约 200~600 KB，
+与纯元数据导出（几十 KB~几百 KB）是同一量级 —— 真正贵的是时间，不是文件大小。
+
 ## 真实样本校准记录（都是实测踩出来的）
 
 | 现象 | 原因 | 处理 |
@@ -128,10 +153,13 @@ ZipFile(只读) ─┬─ dexOrdinal() 过滤 classes.dex / classes2.dex / …�
 
 ## 测试
 
-`test/com/appscope/probe/DexSurfaceTest.java`：30 条纯 JVM 用例（`.\test\run-tests.ps1` 一起跑，
-当前总计 51 条 PASS）。样本是**手搓的最小 DEX**：0x70 头 + 四张表 + `string_data_item`，
+`test/com/appscope/probe/DexSurfaceTest.java`：47 条纯 JVM 用例（`.\test\run-tests.ps1` 一起跑，
+当前总计 68 条 PASS）。样本是**手搓的最小 DEX**：0x70 头 + 四张表 + `string_data_item`，
 字段偏移严格按格式规范，所以解析器无法区分它与真实 dex。
 
 覆盖：能力 5 类、SDK、域名、IP（含「URL 里的 IP」与「非 IPv4 噪声」）、top 包榜、数组描述符、
 加固串、反分析串、正文渲染、过短文件、magic 不符、超大 `string_ids`、多 dex 按序号解析、
-坏 dex 只记备注、`classes0.dex`/`assets/*.dex` 不误收、跨 dex 计数累加与符号去重。
+坏 dex 只记备注、`classes0.dex`/`assets/*.dex` 不误收、跨 dex 计数累加与符号去重、
+导出 JSON（键名、`null` 语义、转义、`symbols` 截断后 `count` 不减、与 `AppRecord` 拼好后的形状）、
+缓存键语义（同包复用 / 包一变就失效）。
+

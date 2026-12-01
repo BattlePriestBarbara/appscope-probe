@@ -205,6 +205,8 @@ public class DetailActivity extends Activity {
                 Throwable bad = null;
                 try {
                     report = DexSurface.analyzeApk(f);
+                    // 存一份到缓存：导出「含调用面」时这个包直接复用，不再重解一遍
+                    DexSurface.put(f, report);
                 } catch (Throwable t) {
                     bad = t;
                 }

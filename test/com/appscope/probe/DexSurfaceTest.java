@@ -59,6 +59,60 @@ public final class DexSurfaceTest {
         check("正文含能力段与结论边界", text.contains("【能力") && text.contains("【结论边界】"),
                 text.length() + " 字符");
 
+        // ---- 导出 JSON：与正文同源、键名固定（下游 jq / Python 直接读）----
+        String js = r.toJson();
+        check("JSON 是单行对象", js.startsWith("{") && js.endsWith("}") && js.indexOf('\n') < 0,
+                js.length() + " 字符");
+        check("JSON 引号成对", countOf(js, "\"") % 2 == 0, countOf(js, "\"") + " 个引号");
+        check("JSON 标记为已解析", js.contains("\"parsed\":true"), head(js, 80));
+        check("JSON error 为 null", js.contains("\"error\":null"), head(js, 140));
+        check("JSON 能力带 label/count/symbols",
+                js.contains("{\"label\":\"") && js.contains("\"count\":") && js.contains("\"symbols\":[\""),
+                head(js, 200));
+        check("JSON 收录 SDK / 域名 / IP",
+                js.contains("\"sdks\":[\"") && js.contains("友盟")
+                        && js.contains("\"api.example.com\"")
+                        && js.contains("\"8.8.8.8\""), head(js, 400));
+        check("JSON 收录 top_packages 带类型数",
+                js.contains("{\"name\":\"com.umeng.analytics\",\"types\":"), head(js, 400));
+
+        DexSurface.Report empty = new DexSurface.Report();
+        String emptyJs = empty.toJson();
+        check("空报告 JSON 结构完整",
+                emptyJs.contains("\"parsed\":false") && emptyJs.contains("\"capabilities\":[]")
+                        && emptyJs.contains("\"domains\":[]"), emptyJs);
+
+        DexSurface.Report esc = new DexSurface.Report();
+        esc.error = "坏\"路径\"\\x";
+        check("JSON 转义引号与反斜杠", esc.toJson().contains("坏\\\"路径\\\"\\\\x"), esc.toJson());
+
+        // symbols 截断：count 仍是真实条数（40 条是 JSON 上限，见 MAX_JSON_SYMBOLS）
+        DexSurface.Report many = new DexSurface.Report();
+        for (int i = 0; i < 50; i++) {
+            many.addCap("反射", "Ljava/lang/reflect/M;->m" + i);
+        }
+        String manyJs = many.toJson();
+        check("JSON symbols 截到 40 条且 count 不减",
+                manyJs.contains("\"count\":50")
+                        && countOf(manyJs, "Ljava/lang/reflect/M;->m") == 40,
+                "符号数=" + countOf(manyJs, "Ljava/lang/reflect/M;->m"));
+
+        // ---- 与 AppRecord 拼接：导出文件里 apps[] 的真实形状 ----
+        AppRecord app = new AppRecord();
+        app.pkg = "com.demo.app";
+        app.label = "演示 \"App\"";
+        app.risks.add("可调试");
+        String fastJs = app.toJson();
+        check("快速导出：call_surface 为 null", fastJs.contains("\"call_surface\":null"),
+                head(fastJs, 200));
+        String fullJs = app.toJson(r);
+        check("含调用面导出：call_surface 是对象",
+                fullJs.contains("\"call_surface\":{\"parsed\":true"), head(fullJs, 260));
+        check("含调用面导出：整段引号成对", countOf(fullJs, "\"") % 2 == 0,
+                countOf(fullJs, "\"") + " 个引号");
+        check("含调用面导出：原风险字段仍在", fullJs.contains("\"risks\":[\"可调试\"]"),
+                head(fullJs, 260));
+
         // ---- 畸形输入：只许记 note，不许抛异常（加固壳的 DEX 常被裁剪）----
         DexSurface.Report shortDex = DexSurface.analyzeBytes(new byte[]{1, 2, 3});
         check("过短文件不抛异常", shortDex.error == null && !shortDex.notes.isEmpty(),
@@ -102,6 +156,20 @@ public final class DexSurfaceTest {
             check("整包分析计数跨 dex 累加", z.methodCount == 10, "methodCount=" + z.methodCount);
             check("跨 dex 的同一符号去重",
                     z.caps.get("反射").count() == 1, "反射 count=" + z.caps.get("反射").count());
+
+            // ---- 缓存键语义：同包复用，包一变（mtime 变）就失效 ----
+            DexSurface.put(apk, z);
+            check("缓存命中同一个包", DexSurface.cached(apk) == z,
+                    "cached=" + (DexSurface.cached(apk) != null));
+            check("analyzeApkCached 命中时不重解", DexSurface.analyzeApkCached(apk) == z,
+                    "返回了新报告");
+            long mtime = apk.lastModified();
+            if (apk.setLastModified(mtime + 5000L)) {
+                check("APK 变更后缓存失效", DexSurface.cached(apk) == null,
+                        "旧报告仍被返回（键没带 mtime？）");
+            } else {
+                System.out.println("  SKIP  缓存失效（文件系统不支持改 mtime）");
+            }
         } finally {
             if (apk.exists() && !apk.delete()) {
                 System.out.println("  (临时文件未删除: " + apk + ")");
@@ -122,6 +190,20 @@ public final class DexSurfaceTest {
 
     private static void check(String name, boolean ok, String detail) {
         report(ok, name, detail);
+    }
+
+    private static int countOf(String hay, String needle) {
+        int n = 0;
+        int i = hay.indexOf(needle);
+        while (i >= 0) {
+            n++;
+            i = hay.indexOf(needle, i + needle.length());
+        }
+        return n;
+    }
+
+    private static String head(String s, int n) {
+        return s.length() <= n ? s : s.substring(0, n) + "…";
     }
 
     private static void report(boolean ok, String name, String detail) {

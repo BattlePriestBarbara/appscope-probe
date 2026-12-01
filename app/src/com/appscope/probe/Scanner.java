@@ -46,6 +46,21 @@ public final class Scanner {
     public static final int MAX_EXPORTED = 40;
     public static final int MAX_AUTH = 20;
 
+    /**
+     * 导出「含调用面」时的进度回调。
+     *
+     * 在后台线程里被调用（每个包一次），实现方自己 post 到主线程再动 UI。
+     * 之所以要有它：几百个包解 DEX 是分钟级的活，不显示进度用户会以为卡死。
+     */
+    public interface ExportProgress {
+        /**
+         * @param done  已处理的应用数（含当前这个）
+         * @param total 总应用数
+         * @param label 当前应用名（定位「卡在哪个包」用）
+         */
+        void onSurface(int done, int total, String label);
+    }
+
     private Scanner() {
     }
 
@@ -550,13 +565,25 @@ public final class Scanner {
     // --------------------------------------------------------------- 导出
 
     /**
-     * 导出全量结果为 JSON。
+     * 导出全量结果为 JSON（只写元数据，百毫秒级）。
      *
      * 落点是 getExternalFilesDir()（即 /sdcard/Android/data/<本包>/files/），这条路径
      * 属于应用自己的外置专属目录，**不需要任何存储权限**，也能直接被
      * `adb pull` 取回 PC 做二次分析。没有 INTERNET 权限，因此不存在上传路径。
      */
     public static String exportJson(Context ctx, Result r) throws IOException {
+        return exportJson(ctx, r, null);
+    }
+
+    /**
+     * 导出全量结果为 JSON，可选附带 DEX 调用面。
+     *
+     * @param progress 非 null 时逐包解 classes*.dex，把结果写进每个应用的 call_surface；
+     *                 null 时对应「快速导出」（默认，与旧行为一致）。
+     *                 调用面是重活：单包几十毫秒到几秒，几百个包是分钟级 —— 所以必须由
+     *                 用户显式选择，不能默认开。详情页刚看过的包会命中 DexSurface 的缓存。
+     */
+    public static String exportJson(Context ctx, Result r, ExportProgress progress) throws IOException {
         File dir = ctx.getExternalFilesDir(null);
         if (dir == null) {
             dir = ctx.getFilesDir();
@@ -567,6 +594,41 @@ public final class Scanner {
         }
         File out = new File(dir, "appscope-" + JsonUtil.stamp() + ".json");
 
+        // 先算调用面（如果用户选了），再拼 JSON：这样写盘一次完成，不会出现半成品文件。
+        Map<String, DexSurface.Report> surfaces = null;
+        long msSurface = 0;
+        int surfaceFailed = 0;
+        if (progress != null) {
+            surfaces = new HashMap<String, DexSurface.Report>();
+            long t0 = System.currentTimeMillis();
+            int total = r.apps.size();
+            int done = 0;
+            for (AppRecord a : r.apps) {
+                done++;
+                progress.onSurface(done, total, a.label == null || a.label.isEmpty() ? a.pkg : a.label);
+                DexSurface.Report rep;
+                File apk = (a.sourceDir == null || a.sourceDir.isEmpty()) ? null : new File(a.sourceDir);
+                if (apk == null || !apk.isFile() || !apk.canRead()) {
+                    // 读不到也写进 JSON：下游能区分「没分析」和「分析了但没权限」，
+                    // 否则 split/系统包会静默消失，看起来像工具漏了一批包。
+                    rep = new DexSurface.Report();
+                    rep.error = "读不到 APK：" + a.sourceDir;
+                } else {
+                    try {
+                        rep = DexSurface.analyzeApkCached(apk);
+                    } catch (Throwable t) {
+                        rep = new DexSurface.Report();
+                        rep.error = t.getClass().getSimpleName() + ": " + t.getMessage();
+                    }
+                }
+                if (rep.error != null) {
+                    surfaceFailed++;
+                }
+                surfaces.put(a.pkg, rep);
+            }
+            msSurface = System.currentTimeMillis() - t0;
+        }
+
         StringBuilder sb = new StringBuilder(64 * 1024);
         sb.append("{\n");
         sb.append("  \"tool\": \"AppScope\",\n");
@@ -576,9 +638,19 @@ public final class Scanner {
                 .append(", \"sdk\": ").append(r.sdk).append("},\n");
         sb.append("  \"usage_access\": ").append(r.usageGranted).append(",\n");
         sb.append("  \"app_count\": ").append(r.apps.size()).append(",\n");
+        sb.append("  \"call_surface_included\": ").append(progress != null).append(",\n");
+        if (progress != null) {
+            sb.append("  \"call_surface_summary\": {\"analyzed\": ").append(surfaces.size())
+                    .append(", \"failed\": ").append(surfaceFailed)
+                    .append(", \"elapsed_ms\": ").append(msSurface)
+                    .append(", \"boundary\": ")
+                    .append(JsonUtil.q("数的是符号引用面，不是运行时调用次数"))
+                    .append("},\n");
+        }
         sb.append("  \"timings_ms\": {\"enumerate\": ").append(r.msEnum)
                 .append(", \"usage\": ").append(r.msUsage)
-                .append(", \"records\": ").append(r.msRecords).append("},\n");
+                .append(", \"records\": ").append(r.msRecords)
+                .append(", \"surface\": ").append(msSurface).append("},\n");
 
         sb.append("  \"notes\": [");
         for (int i = 0; i < r.notes.size(); i++) {
@@ -633,7 +705,8 @@ public final class Scanner {
 
         sb.append("  \"apps\": [\n");
         for (int i = 0; i < r.apps.size(); i++) {
-            sb.append("    ").append(r.apps.get(i).toJson());
+            AppRecord a = r.apps.get(i);
+            sb.append("    ").append(a.toJson(surfaces == null ? null : surfaces.get(a.pkg)));
             if (i < r.apps.size() - 1) {
                 sb.append(',');
             }

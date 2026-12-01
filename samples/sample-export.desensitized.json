@@ -5,7 +5,9 @@
   "device": {"model": "Example Phone", "sdk": 33},
   "usage_access": true,
   "app_count": 3,
-  "timings_ms": {"enumerate": 41, "usage": 18, "records": 233},
+  "call_surface_included": true,
+  "call_surface_summary": {"analyzed": 3, "failed": 0, "elapsed_ms": 412, "boundary": "数的是符号引用面，不是运行时调用次数"},
+  "timings_ms": {"enumerate": 41, "usage": 18, "records": 233, "surface": 412},
   "notes": [],
   "signature_groups": [
     {"sha256": "1111111111111111111111111111111111111111111111111111111111111111", "count": 2, "packages": ["com.example.packed.app", "com.example.clean.app"]},
@@ -48,7 +50,17 @@
       "authorities": ["com.example.packed.app.share.FileProvider"],
       "fg_ms_7d": 1234567,
       "last_used": "2026-01-01 11:30:00",
-      "risks": ["已加壳(360加固)：DEX 被加密，静态审计需先脱壳", "允许备份", "无安装器记录：侧载安装，来源不可追溯"]
+      "risks": ["已加壳(360加固)：DEX 被加密，静态审计需先脱壳", "允许备份", "无安装器记录：侧载安装，来源不可追溯"],
+      "call_surface": {
+        "parsed": true, "error": null, "elapsed_ms": 128,
+        "dex_files": ["classes.dex"], "bytes": 38214,
+        "types": 61, "methods": 96, "fields": 24, "platform_types": 55, "other_types": 6,
+        "capabilities": [],
+        "top_packages": [{"name": "com.stub", "types": 4}],
+        "sdks": [], "domains": [], "ips": [],
+        "packer_strings": [], "risk_strings": [],
+        "notes": ["业务 DEX 已被壳加密/抽取，这里只看到壳自身的引用面"]
+      }
     },
     {
       "package": "com.example.packed2.app",
@@ -82,7 +94,17 @@
       "authorities": ["com.example.packed2.app.fileprovider"],
       "fg_ms_7d": 634000,
       "last_used": "2026-01-01 10:05:00",
-      "risks": ["已加壳(爱加密)：DEX 被加密，静态审计需先脱壳", "暴露组件 35 个：可被其他应用直接拉起/绑定"]
+      "risks": ["已加壳(爱加密)：DEX 被加密，静态审计需先脱壳", "暴露组件 35 个：可被其他应用直接拉起/绑定"],
+      "call_surface": {
+        "parsed": true, "error": null, "elapsed_ms": 131,
+        "dex_files": ["classes.dex"], "bytes": 27411,
+        "types": 48, "methods": 73, "fields": 19, "platform_types": 43, "other_types": 5,
+        "capabilities": [],
+        "top_packages": [{"name": "s.h.e.l.l", "types": 3}],
+        "sdks": [], "domains": [], "ips": [],
+        "packer_strings": [], "risk_strings": [],
+        "notes": ["业务 DEX 已被壳加密/抽取，这里只看到壳自身的引用面"]
+      }
     },
     {
       "package": "com.example.clean.app",
@@ -116,7 +138,22 @@
       "authorities": [],
       "fg_ms_7d": 0,
       "last_used": "-",
-      "risks": ["暴露组件 1 个：可被其他应用直接拉起/绑定"]
+      "risks": ["暴露组件 1 个：可被其他应用直接拉起/绑定"],
+      "call_surface": {
+        "parsed": true, "error": null, "elapsed_ms": 153,
+        "dex_files": ["classes.dex", "classes2.dex"], "bytes": 2102460,
+        "types": 3021, "methods": 8740, "fields": 2310, "platform_types": 1980, "other_types": 1041,
+        "capabilities": [
+          {"label": "设备指纹", "count": 2, "symbols": ["Landroid/telephony/TelephonyManager;->getDeviceId", "Landroid/provider/Settings$Secure;->getString"]},
+          {"label": "剪贴板", "count": 1, "symbols": ["Landroid/content/ClipboardManager;->getPrimaryClip"]}
+        ],
+        "top_packages": [{"name": "com.example.clean.app", "types": 402}, {"name": "okhttp3", "types": 178}],
+        "sdks": ["OkHttp", "友盟"],
+        "domains": ["api.example.com", "log.example.com"],
+        "ips": [],
+        "packer_strings": [], "risk_strings": [],
+        "notes": []
+      }
     }
   ]
 }

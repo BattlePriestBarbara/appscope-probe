@@ -17,7 +17,10 @@
 | `device.model` / `device.sdk` | string / int | 设备型号与 API 级别（`Build.MODEL` / `Build.VERSION.SDK_INT`） |
 | `usage_access` | bool | 是否拿到「使用情况访问」权限（false 时 `fg_ms_7d` 全为 0） |
 | `app_count` | int | `apps` 数组长度 |
+| `call_surface_included` | bool | 本次导出是否附带了 DEX 调用面（导出时选「快速」为 false） |
+| `call_surface_summary` | object \| 缺失 | 仅 `call_surface_included=true` 时出现：`{ analyzed, failed, elapsed_ms, boundary }` |
 | `timings_ms.enumerate` / `.usage` / `.records` | int | 三个阶段耗时（毫秒）：枚举包、查用量、整理明细（含 APK 遍历） |
+| `timings_ms.surface` | int | 调用面阶段耗时（毫秒）；未附带调用面时为 0 |
 | `notes` | string[] | 运行期提示（例如「usage 权限未授予」「部分包读取失败」） |
 | `signature_groups` | object[] | 同签名聚类：`{ sha256, count, packages[] }`，按包数降序 |
 | `packer_groups` | object[] | **加固聚类**：`{ packer, count, packages[] }`，按包数降序，未命中任何壳的包不出现 |
@@ -76,6 +79,31 @@
 
 上限是为了避免单个包（例如组件上百个的电商 App）把文件撑爆；计数字段仍是全量。
 
+### 调用面 `call_surface`（按需，可能为 null）
+
+导出时选「快速」→ 每个 app 的 `call_surface` 都是 **`null`**；
+选「含调用面」→ 逐包解 `classes*.dex`，填成下面这个对象（字段与详情页正文一一对应）。
+详见 [`call-surface.md`](call-surface.md)。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `parsed` | bool | 是否真的解出了符号表（壳 DEX 被裁剪 / 没有 dex 时为 false） |
+| `error` | string \| null | 失败原因；`null` 表示正常 |
+| `elapsed_ms` | int | 单包解析耗时（毫秒） |
+| `dex_files` | string[] | 参与解析的 `classes*.dex`，按序号排 |
+| `bytes` / `classes` / `types` / `methods` / `fields` | int | DEX 字节数、类定义数、类型 / 方法引用 / 字段引用条数 |
+| `platform_types` / `other_types` | int | 类型归属：平台+JDK / 其他（第三方 + 自家） |
+| `capabilities` | object[] | `{ label, count, symbols[] }`，按敏感度排序；`count` 是引用到**几种**符号 |
+| `top_packages` | object[] | `{ name, types }`，被引用类型最多的包，**上限 12** |
+| `sdks` | string[] | 命中的第三方 SDK 前缀（如 `友盟`、`OkHttp`） |
+| `domains` / `ips` | string[] | 字符串池里的域名（**上限 24**）/ IPv4 直连（**上限 10**） |
+| `packer_strings` | string[] | 命中 DEX 字符串判据的加固线索（`厂商 ← 证据串`），**需人工复核** |
+| `risk_strings` | string[] | 反分析 / 危险串（`frida`、`ptrace` 等） |
+| `notes` | string[] | 解析过程备注（超上限跳过、坏 dex 等） |
+
+> `capabilities[].symbols` 在 JSON 里**最多 40 条**（正文只印 3 条），`count` 始终是完整条数。
+> 边界：数的是**符号引用**，不是运行时调用次数；反射 / 字符串拼接 / 动态加载会让它显著低估。
+
 ### 用量与风险
 
 | 字段 | 类型 | 说明 |
@@ -98,6 +126,15 @@ Get-Content .\appscope-*.json -Raw | ConvertFrom-Json |
 # 按壳聚合（等价于界面上的「加固分布」）
 Get-Content .\appscope-*.json -Raw | ConvertFrom-Json |
     ForEach-Object { $_.packer_groups } | Sort-Object count -Descending
+
+# 有调用面的导出里：谁引用了「无障碍 / 短信 / 安装包查询」这类能力
+Get-Content .\appscope-*.json -Raw | ConvertFrom-Json |
+    ForEach-Object { $_.apps } | Where-Object { $_.call_surface -and $_.call_surface.parsed } |
+    ForEach-Object {
+        $pkg = $_.package
+        $_.call_surface.capabilities | Where-Object { $_.label -match '无障碍|短信|安装包' } |
+            Select-Object @{n='package';e={$pkg}}, label, count
+    }
 ```
 
 ```python
@@ -107,6 +144,14 @@ df = pd.DataFrame(d["apps"])
 packed = df[df["packer"].notna()][["package", "packer", "packer_evidence"]]
 print(packed.to_string(index=False))
 print(df["packer"].value_counts(dropna=False))
+
+# 调用面：把 capabilities 摊平成 (package, label, count) 长表
+if d.get("call_surface_included"):
+    rows = [(a["package"], c["label"], c["count"])
+            for a in d["apps"] if a.get("call_surface")
+            for c in a["call_surface"]["capabilities"]]
+    caps = pd.DataFrame(rows, columns=["package", "label", "count"])
+    print(caps.pivot_table(index="package", columns="label", values="count").fillna(0).astype(int))
 ```
 
 ## v1.1 规划字段（尚未实现）

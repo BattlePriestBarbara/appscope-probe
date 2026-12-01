@@ -25,9 +25,9 @@
 | 签名聚类 | 按签名证书 SHA-256 分组，一眼看出哪些包同源（同平台签名/二次打包） | `签名聚类` 按钮 |
 | 风险标记 | **仅第三方**：可调试、允许备份、组件暴露、危险权限、侧载无安装器记录、已加壳 | 列表 `⚠N`、`只看有风险标记` |
 | 7 天用量 | `UsageStatsManager` 前台时长 + 最近使用时间 | 详情页 |
-| 导出 JSON | 写进应用外部目录（无存储权限），写完先自检通道再让用户点「分享」 | `导出 JSON` |
+| 导出 JSON | 写进应用外部目录（无存储权限），写完先自检通道再让用户点「分享」；导出时可选「快速」（只元数据，1~2 秒）或「含调用面」（逐包解 DEX，分钟级） | `导出 JSON` |
 | 现算哈希 | 详情页按需现算该 APK 的 SHA-256，与宿主 `sha256sum` 逐位一致 | 详情页 |
-| **DEX 调用面分析** | 详情页按需解 `classes*.dex` 的符号表（type/method/field ids + 字符串池），列出**引用了哪些敏感 API、集成哪些 SDK、连哪些域名/IP、命中哪些壳字符串**；纯 Java 零依赖、不联网（[`docs/call-surface.md`](docs/call-surface.md)） | 详情页「分析 DEX 调用面」 |
+| **DEX 调用面分析** | 详情页按需解 `classes*.dex` 的符号表（type/method/field ids + 字符串池），列出**引用了哪些敏感 API、集成哪些 SDK、连哪些域名/IP、命中哪些壳字符串**；纯 Java 零依赖、不联网（[`docs/call-surface.md`](docs/call-surface.md)） | 详情页「分析 DEX 调用面」；导出时选「含调用面」写进 `call_surface` |
 
 ## 先说清边界（别把它当判决书）
 
@@ -259,24 +259,54 @@ AppScope-Packer/
 - 完整字段表见 [`docs/json-schema.md`](docs/json-schema.md)，可直接运行的样例见
   [`samples/sample-export.desensitized.json`](samples/sample-export.desensitized.json)。
 
+### 可选：把 DEX 调用面一起写进去
+
+点「导出 JSON」先弹二选一（重活不默认开，与「哈希按需算」同一条原则）：
+
+| 选择 | 成本 | JSON 里的 `call_surface` |
+| --- | --- | --- |
+| 快速 | 1~2 秒，与旧行为一致 | 每个 app 都是 `null` |
+| 含调用面 | 逐包解 `classes*.dex`，150 包量级是分钟级 | 对象，下面这个形状 |
+
+```json
+"call_surface": {
+  "parsed": true, "error": null, "elapsed_ms": 18,
+  "dex_files": ["classes.dex"], "bytes": 86234,
+  "types": 182, "methods": 467, "fields": 196,
+  "capabilities": [
+    { "label": "设备指纹", "count": 2,
+      "symbols": ["Landroid/telephony/TelephonyManager;->getDeviceId",
+                  "Landroid/provider/Settings$Secure;->getString"] }
+  ],
+  "sdks": ["友盟"], "domains": ["api.example.com"], "ips": [], "packer_strings": []
+}
+```
+
+- 它是**符号引用面**：`capabilities[].count` 是「引用到几种符号」，不是运行时调用次数；
+- `capabilities[].symbols` 最多 40 条，`count` 永远是完整条数；
+- 读不到 APK 的包会写成 `{"parsed": false, "error": "读不到 APK：…"}`，不会静默消失；
+- 顶层 `call_surface_included` / `call_surface_summary` 记录本次是否附带、成功与失败包数、总耗时；
+- 详情页刚分析过的包导出时直接命中进程内缓存，不再重解。
+
 ## 测试
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1
 ```
 
-`Packers` 与 `DexSurface` 都只处理 `String` / `byte[]`、不引用任何 `android.*` 类，所以判据与解析器
-可以在桌面上秒级回归，不需要模拟器。当前 **51 条**用例（21 + 30）。
+`Packers`、`DexSurface`、`AppRecord` 都只处理 `String` / `byte[]`、不引用任何 `android.*` 类，所以判据、
+解析器与导出 JSON 片段都能在桌面上秒级回归，不需要模拟器。当前 **68 条**用例（21 + 47）。
 
 `PackerTest`（21 条）覆盖：三类判据、大小写不敏感、`.so` 版本号后缀、
 多厂商合并、同厂商多证据不拆家、近似名不误报（`ijiami.dat.bak`、`libjiagu.so.txt`、`libjiagu.socks`）、空输入，
 以及 9 条专门盯「从 DIE 导入的那批判据」——其中 2 条是**反向用例**：
 DIE 里的泛化判据（`assets/crash`、`assets/pk`）必须不命中，`libil2cpp.so` / `libunity.so` 必须不算加固。
 
-`DexSurfaceTest`（30 条）用手搓的最小 DEX（0x70 头 + 四张表 + `string_data_item`）覆盖：
+`DexSurfaceTest`（47 条）用手搓的最小 DEX（0x70 头 + 四张表 + `string_data_item`）覆盖：
 五类能力、SDK、域名、IP（含 URL 里的 IP 与非 IPv4 噪声）、top 包榜、数组描述符、加固串、反分析串、
-正文渲染，以及畸形输入（过短文件 / magic 不符 / 声明 2^30 条 `string_ids` / 坏 dex / `classes0.dex`）、
-多 dex 按序号解析、跨 dex 计数累加与符号去重。
+正文渲染，畸形输入（过短文件 / magic 不符 / 声明 2^30 条 `string_ids` / 坏 dex / `classes0.dex`）、
+多 dex 按序号解析、跨 dex 计数累加与符号去重，以及**导出 JSON**（键名、`null` 语义、转义、
+`symbols` 截断后 `count` 不减、与 `AppRecord` 拼接后的真实形状）和**缓存键语义**（同包复用、包一变就失效）。
 
 **改特征表之后的固定动作**：先跑单测，再装到一台已有真实 App 的设备上看「加固分布」——
 真实样本才能暴露归属错误（把 A 家的类名记成 B 家这种事，单测按你的错误预期写会一起错）。
@@ -288,9 +318,13 @@ DIE 里的泛化判据（`assets/crash`、`assets/pk`）必须不命中，`libil
 3. `adb install -r` → 启动 → 无 FATAL；
 4. 顶栏 `已加壳 N` 与「加固分布」条目数一致；搜索厂商名能筛出同样的包；
 5. 导出 JSON → `ConvertFrom-Json` 解析通过 → 核对 `packer` / `packer_evidence` / `packer_groups` 三类字段；
+   （快速导出时还要确认 `call_surface_included: false` 且每个 app 的 `call_surface` 都是 `null`）
 6. 详情页点「分析 DEX 调用面」：对**本工具自己**应报出「反射 ← `Field.get`」「读取已安装应用 ←
    `getInstalledPackages`」（这两个是本项目真在用的 API）；对加固包至少要能跑完不崩
    （业务 DEX 被加密时可能只剩壳的引用面，正文会写明「未命中不代表没有该能力」）。
+7. 导出时选「含调用面」：状态栏应从 `调用面 1/N` 走到 `N/N`，期间 **不 ANR**、可返回；
+   产物里 `call_surface_included: true`、`call_surface_summary.failed` 只统计真的读不到的包；
+   刚在详情页分析过的那个包，`call_surface.elapsed_ms` 明显小于其他包（命中缓存）。
 
 ## 常见问题
 

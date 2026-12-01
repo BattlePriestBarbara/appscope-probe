@@ -49,6 +49,8 @@ final class DexSurface {
     static final int MAX_DOMAINS = 24;
     static final int MAX_IPS = 10;
     static final int MAX_EVIDENCE = 3;
+    /** JSON 里每条能力最多带多少条符号（正文只带 3 条；JSON 宽一些便于下游复核）。 */
+    static final int MAX_JSON_SYMBOLS = 40;
     static final int MAX_TOP_PACKAGES = 12;
 
     private DexSurface() {
@@ -144,19 +146,7 @@ final class DexSurface {
 
             if (!caps.isEmpty()) {
                 sb.append("\n【能力（按引用面排序）】\n");
-                List<Cap> list = new ArrayList<Cap>(caps.values());
-                Collections.sort(list, new Comparator<Cap>() {
-                    @Override
-                    public int compare(Cap a, Cap b) {
-                        int ra = SurfaceRules.capRank(a.label);
-                        int rb = SurfaceRules.capRank(b.label);
-                        if (ra != rb) {
-                            return ra < rb ? -1 : 1;
-                        }
-                        return b.count() - a.count();
-                    }
-                });
-                for (Cap c : list) {
+                for (Cap c : sortedCaps()) {
                     sb.append("  ● ").append(c.label).append("  ").append(c.count()).append(" 条  ")
                             .append(c.evidence()).append('\n');
                 }
@@ -202,6 +192,106 @@ final class DexSurface {
                     .append("    给不出调用次数与先后顺序；反射 / 字符串拼接 / 动态加载会让引用面显著低估。\n");
             sb.append("  · 加固包的业务 DEX 往往被加密抽取，这里可能只看到壳自身的引用面 ——\n")
                     .append("    未命中不代表没有该能力，命中也不代表恶意。\n");
+            return sb.toString();
+        }
+
+        /** 能力按「敏感度 + 引用条数」排序 —— 正文与 JSON 共用同一套顺序。 */
+        private List<Cap> sortedCaps() {
+            List<Cap> list = new ArrayList<Cap>(caps.values());
+            Collections.sort(list, new Comparator<Cap>() {
+                @Override
+                public int compare(Cap a, Cap b) {
+                    int ra = SurfaceRules.capRank(a.label);
+                    int rb = SurfaceRules.capRank(b.label);
+                    if (ra != rb) {
+                        return ra < rb ? -1 : 1;
+                    }
+                    return b.count() - a.count();
+                }
+            });
+            return list;
+        }
+
+        /**
+         * 导出用 JSON（单行对象，缩进由 Scanner 拼接）。
+         *
+         * 与正文同源同序，但「证据」从一行字符串改成数组，便于下游直接过滤：
+         *   jq '.apps[] | select(.call_surface.capabilities[].label | test("无障碍"))'
+         * capabilities[].symbols 最多留 MAX_JSON_SYMBOLS 条，count 仍是完整条数，
+         * 所以截断不会让「命中很多」这个信号消失。
+         */
+        public String toJson() {
+            StringBuilder sb = new StringBuilder(1024);
+            sb.append('{');
+            sb.append("\"parsed\":").append(parsedAnything()).append(',');
+            sb.append("\"error\":").append(error == null ? "null" : JsonUtil.q(error)).append(',');
+            sb.append("\"elapsed_ms\":").append(ms).append(',');
+            sb.append("\"dex_files\":").append(arr(dexFiles)).append(',');
+            sb.append("\"bytes\":").append(bytes).append(',');
+            sb.append("\"classes\":").append(classDefs).append(',');
+            sb.append("\"types\":").append(typeCount).append(',');
+            sb.append("\"methods\":").append(methodCount).append(',');
+            sb.append("\"fields\":").append(fieldCount).append(',');
+            sb.append("\"platform_types\":").append(platformTypes).append(',');
+            sb.append("\"other_types\":").append(otherTypes).append(',');
+
+            sb.append("\"capabilities\":[");
+            boolean first = true;
+            for (Cap c : sortedCaps()) {
+                if (!first) {
+                    sb.append(',');
+                }
+                first = false;
+                sb.append("{\"label\":").append(JsonUtil.q(c.label))
+                        .append(",\"count\":").append(c.count())
+                        .append(",\"symbols\":").append(arr(c.symbols, MAX_JSON_SYMBOLS))
+                        .append('}');
+            }
+            sb.append("],");
+
+            sb.append("\"top_packages\":[");
+            boolean firstPkg = true;
+            for (Map.Entry<String, Integer> e : topPackages.entrySet()) {
+                if (!firstPkg) {
+                    sb.append(',');
+                }
+                firstPkg = false;
+                sb.append("{\"name\":").append(JsonUtil.q(e.getKey()))
+                        .append(",\"types\":").append(e.getValue()).append('}');
+            }
+            sb.append("],");
+
+            sb.append("\"sdks\":").append(arr(sdks)).append(',');
+            sb.append("\"domains\":").append(arr(domains)).append(',');
+            sb.append("\"ips\":").append(arr(ips)).append(',');
+            sb.append("\"packer_strings\":").append(arr(packerHits)).append(',');
+            sb.append("\"risk_strings\":").append(arr(riskHits)).append(',');
+            sb.append("\"notes\":").append(arr(notes));
+            sb.append('}');
+            return sb.toString();
+        }
+
+        /** 字符串数组字面量（内部已转义）。 */
+        private static String arr(Iterable<String> items) {
+            return arr(items, 0);
+        }
+
+        /** @param max 0 表示不限条数 */
+        private static String arr(Iterable<String> items, int max) {
+            StringBuilder sb = new StringBuilder();
+            sb.append('[');
+            int n = 0;
+            for (String s : items) {
+                if (max > 0 && n >= max) {
+                    break;
+                }
+                if (n > 0) {
+                    sb.append(',');
+                }
+                sb.append(JsonUtil.q(s));
+                n++;
+            }
+            sb.append(']');
             return sb.toString();
         }
     }
@@ -278,6 +368,61 @@ final class DexSurface {
         trimTopPackages(r);
         r.ms = System.currentTimeMillis() - t0;
         return r;
+    }
+
+    // ------------------------------------------------------------ 导出用缓存
+
+    /**
+     * 进程内 LRU 缓存：详情页刚看过的包，导出「含调用面」时直接复用，不再解一遍。
+     *
+     * 键里带 length + lastModified —— 应用更新后键自然变化，不会读到旧报告。
+     * 上限 32 条：遍历几百个包时不能把每份报告都留在内存里（每份含成千上万条符号）。
+     * 所有访问都在 synchronized 里：导出在后台线程，详情页在另一个线程。
+     */
+    private static final int MAX_CACHE = 32;
+    private static final LinkedHashMap<String, Report> CACHE =
+            new LinkedHashMap<String, Report>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Report> eldest) {
+                    return size() > MAX_CACHE;
+                }
+            };
+
+    private static String cacheKey(File apk) {
+        return apk.getAbsolutePath() + '|' + apk.length() + '|' + apk.lastModified();
+    }
+
+    /** 只查缓存，不触发分析。没有则返回 null。 */
+    static Report cached(File apk) {
+        if (apk == null) {
+            return null;
+        }
+        String k = cacheKey(apk);
+        synchronized (CACHE) {
+            return CACHE.get(k);
+        }
+    }
+
+    /** 分析并写入缓存（导出用；详情页算过的包会直接命中）。 */
+    static Report analyzeApkCached(File apk) {
+        Report r = cached(apk);
+        if (r != null) {
+            return r;
+        }
+        r = analyzeApk(apk);
+        put(apk, r);
+        return r;
+    }
+
+    /** 把已有报告放进缓存（详情页已经算过一次时调用，避免导出时再解一遍）。 */
+    static void put(File apk, Report r) {
+        if (apk == null || r == null) {
+            return;
+        }
+        String k = cacheKey(apk);
+        synchronized (CACHE) {
+            CACHE.put(k, r);
+        }
     }
 
     /** APK 里的 classes.dex / classes2.dex …，按序号排（classes2 要在 classes10 前面）。 */

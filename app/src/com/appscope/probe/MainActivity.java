@@ -3,6 +3,7 @@ package com.appscope.probe;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -293,21 +294,68 @@ public class MainActivity extends Activity {
         startActivity(i);
     }
 
-    /** 导出放到后台：几百个包拼 JSON 有 MB 级，主线程写盘会卡一帧以上。 */
+    /**
+     * 导出前先问一句：要不要顺带写入 DEX 调用面。
+     *
+     * 不默认开是有理由的：调用面要对**每个包**解一遍 classes*.dex，几百个包是分钟级；
+     * 而纯元数据导出是百毫秒级。把两种成本摆在两个按钮上，比让用户猜更诚实
+     * （与「哈希按需算」同一条原则：重活永远由用户显式触发）。
+     */
     private void doExport() {
         if (result == null) {
             Toast.makeText(this, "还没扫描完成", Toast.LENGTH_SHORT).show();
             return;
         }
+        final int n = result.apps.size();
+        // 0.3~1 秒/包是桌面与中端机的实测区间，这里只给量级，不假装精确
+        String eta = n <= 20 ? "半分钟左右"
+                : (n <= 80 ? "1~2 分钟" : (n <= 200 ? "2~4 分钟" : "5 分钟以上"));
+        new AlertDialog.Builder(this)
+                .setTitle("导出 JSON（" + n + " 个包）")
+                .setMessage("要不要顺带写入 DEX 调用面（敏感 API / SDK / 域名）？\n\n"
+                        + "· 快速：只写元数据，1~2 秒；\n"
+                        + "· 含调用面：逐个解 classes*.dex，" + eta + "（让屏幕亮着）；\n\n"
+                        + "调用面记的是「引用了哪些符号」，不是运行时调用次数；\n"
+                        + "详情页已经分析过的包会直接命中缓存，不再重解。")
+                .setPositiveButton("含调用面", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        startExport(true);
+                    }
+                })
+                .setNeutralButton("快速", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        startExport(false);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 导出放到后台：几百个包拼 JSON 有 MB 级，主线程写盘会卡一帧以上。 */
+    private void startExport(final boolean withSurface) {
         final Scanner.Result snap = result;
-        status.setText("正在导出 JSON…");
+        // 进度回调：解 DEX 在后台线程跑，状态栏文案回主线程改（直接改会抛 CalledFromWrongThread）
+        final Scanner.ExportProgress prog = withSurface ? new Scanner.ExportProgress() {
+            @Override
+            public void onSurface(final int done, final int total, final String label) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        status.setText("调用面 " + done + "/" + total + " · " + label);
+                    }
+                });
+            }
+        } : null;
+        status.setText(withSurface ? "正在分析调用面…" : "正在导出 JSON…");
         new Thread(new Runnable() {
             @Override
             public void run() {
                 String path = null;
                 String err = null;
                 try {
-                    path = Scanner.exportJson(MainActivity.this, snap);
+                    path = Scanner.exportJson(MainActivity.this, snap, prog);
                 } catch (Throwable t) {
                     err = t.getClass().getSimpleName() + ": " + t.getMessage();
                 }
@@ -325,7 +373,10 @@ public class MainActivity extends Activity {
                             return;
                         }
                         boolean shareOk = probe == null;
-                        String msg = fpath
+                        String msg = (withSurface
+                                ? "含调用面：每个 app 的 call_surface 已写入（读不到 APK 的包会带 error）。\n\n"
+                                : "快速模式：未解 DEX，每个 app 的 call_surface 都是 null。\n\n")
+                                + fpath
                                 + "\n\n取回 PC（有数据线时）：\nadb pull " + fpath
                                 + "\n\n没有数据线：点「分享」发到微信/邮件即可";
                         if (!shareOk) {

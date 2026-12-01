@@ -191,8 +191,18 @@ public class AppRecord {
         return sb.toString();
     }
 
-    /** 导出用 JSON 对象（不含结尾逗号，由 Scanner 拼接）。 */
+    /** 导出用 JSON 对象（不含结尾逗号，由 Scanner 拼接）。本次没分析调用面。 */
     public String toJson() {
+        return toJson(null);
+    }
+
+    /**
+     * 导出用 JSON 对象。
+     *
+     * @param surface 本次算出的调用面；null 表示「快速导出」，即只写元数据。
+     *                注意：symbols 记的是「引用了哪些符号」，不是运行时调用次数。
+     */
+    public String toJson(DexSurface.Report surface) {
         StringBuilder sb = new StringBuilder(512);
         sb.append('{');
         sb.append("\"package\":").append(JsonUtil.q(pkg)).append(',');
@@ -235,7 +245,8 @@ public class AppRecord {
         sb.append("\"authorities\":").append(strArray(authorities)).append(',');
         sb.append("\"fg_ms_7d\":").append(fg7d).append(',');
         sb.append("\"last_used\":").append(lastUsed).append(',');
-        sb.append("\"risks\":").append(strArray(risks));
+        sb.append("\"risks\":").append(strArray(risks)).append(',');
+        sb.append("\"call_surface\":").append(surface == null ? "null" : surface.toJson());
         sb.append('}');
         return sb.toString();
     }
