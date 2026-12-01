@@ -81,11 +81,26 @@ while (ev.hasNextEvent()) {
 ```java
 NetworkStatsManager nsm = (NetworkStatsManager) ctx.getSystemService(Context.NETWORK_STATS_SERVICE);
 // 同样需要 PACKAGE_USAGE_STATS（就是"使用情况访问"授权）
-NetworkStats.Bucket b = nsm.querySummaryForUid(NetworkCapabilities.TRANSPORT_WIFI, uid, begin, end);
-long rx = b.getRxBytes(), tx = b.getTxBytes();
+// 第一个参数是 ConnectivityManager.TYPE_WIFI / TYPE_MOBILE —— 不是 NetworkCapabilities.TRANSPORT_*
+// （android.jar API 34 实测：没有 querySummaryForUid 这个方法；按 uid 查只有 queryDetailsForUid）
+NetworkStats s = nsm.queryDetailsForUid(ConnectivityManager.TYPE_WIFI, null, begin, end, uid);
+try {
+    NetworkStats.Bucket b = new NetworkStats.Bucket();
+    while (s.hasNextBucket()) {
+        s.getNextBucket(b);
+        // b.getState() 区分 STATE_FOREGROUND / STATE_BACKGROUND —— 这才分得出"后台偷传"
+        long rx = b.getRxBytes(), tx = b.getTxBytes();
+    }
+} finally {
+    s.close();   // NetworkStats 是 AutoCloseable：几百个包逐个查还不 close，会把 binder fd 耗光
+}
 ```
 
 - 精度是**字节数聚合**，不是连接记录：只知道"今天走了 12 MB"，不知道"连了哪台服务器"；
+- `Bucket.getState()` 能拆出**前台 / 后台**两段 —— 这是本层最有用的一个维度：「后台 24h 上行 80 MB」比「总流量 300 MB」可疑得多；
+- 想一次拿全设备所有 uid 的桶，用 `queryDetails(TYPE_WIFI, null, begin, end)` 只调一两次、在内存里按 uid 聚合（几百个包逐个 `queryDetailsForUid` 就是几百次 binder 往返 + 几百个 `NetworkStats` 句柄）；
+- 移动网络的 `subscriberId` 参数在 Android 10+ 普通应用拿不到（`getSubscriberId()` 返回 null），传 `null` 在部分 ROM 上抛 `SecurityException`：这类失败要显示"不可用"，不能显示 0；
+- 移动网络与 Wi-Fi 要分开查（`TYPE_MOBILE` / `TYPE_WIFI`），合并成一个数就丢掉了"后台走蜂窝"这个关键信号；
 - 要连接目标，得走 L2 的 `VpnService`；
 - 部分 ROM（含部分华为/荣耀机型）对该接口有额外限制，可能返回空 —— UI 上要明确提示"不可用"，而不是显示 0。
 
@@ -211,7 +226,7 @@ adb shell dumpsys audio        | Select-String 'Recording|com.tencent.mobileqq'
 | --- | --- | --- | --- |
 | 7 天聚合用量 | `UsageStatsManager.queryUsageStats` | `PACKAGE_USAGE_STATS`（用户手动开"使用情况访问"） | 21 |
 | 事件时间线 | `UsageStatsManager.queryEvents` | 同上 | 21（细分事件 28/29+） |
-| 按 uid 流量 | `NetworkStatsManager.querySummaryForUid` | 同上 | 23 |
+| 按 uid 流量 | `NetworkStatsManager.queryDetailsForUid` / `queryDetails`（含 `Bucket.getState()` 的前台/后台拆分） | 同上 | 23 |
 | 通知内容 | `NotificationListenerService` | 用户手动开"通知使用权" | 18 |
 | 屏幕内容 | `AccessibilityService` | 用户手动开无障碍（高危） | 4 |
 | 连接目标 | `VpnService` | 用户手动确认 VPN 授权 | 14 |
