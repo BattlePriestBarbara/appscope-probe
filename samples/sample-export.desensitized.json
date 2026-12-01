@@ -7,7 +7,9 @@
   "app_count": 3,
   "call_surface_included": true,
   "call_surface_summary": {"analyzed": 3, "failed": 0, "elapsed_ms": 412, "boundary": "数的是符号引用面，不是运行时调用次数"},
-  "timings_ms": {"enumerate": 41, "usage": 18, "records": 233, "surface": 412},
+  "traffic_summary": {"available": true, "reason": "", "uids": 3, "window_days": 7, "elapsed_ms": 27, "boundary": "按 uid 聚合的字节数，不含连接目标（传给谁要 VPN 层）；同一 shared uid 的多个包共享同一份数字"},
+  "usage_events_summary": {"available": true, "reason": "", "events": 2184, "window_days": 7, "elapsed_ms": 96, "boundary": "事件级聚合，不含通知/屏幕内容；能证明它在灭屏时活动过，不能证明是谁把它拉起来的"},
+  "timings_ms": {"enumerate": 41, "usage": 18, "records": 233, "net": 27, "events": 96, "surface": 412},
   "notes": [],
   "signature_groups": [
     {"sha256": "1111111111111111111111111111111111111111111111111111111111111111", "count": 2, "packages": ["com.example.packed.app", "com.example.clean.app"]},
@@ -50,7 +52,27 @@
       "authorities": ["com.example.packed.app.share.FileProvider"],
       "fg_ms_7d": 1234567,
       "last_used": "2026-01-01 11:30:00",
-      "risks": ["已加壳(360加固)：DEX 被加密，静态审计需先脱壳", "允许备份", "无安装器记录：侧载安装，来源不可追溯"],
+      "risks": ["允许备份(allowBackup)：adb backup 可导出数据", "暴露组件 21 个：可被其他应用直接拉起/绑定", "无安装器记录：侧载安装，来源不可追溯", "同签名 2 个包：同一密钥/同一套换皮模板", "已加壳(360加固)：DEX 被加密，静态审计需先脱壳", "灭屏/锁屏期间进入前台 6 次：在你不使用时自己动过（谁拉起的要看 L3）"],
+      "internet_permission": true,
+      "net": {
+        "window_days": 7, "available": true, "reason": "",
+        "wifi": {"rx": 12582912, "tx": 3145728},
+        "mobile": {"rx": 2097152, "tx": 524288},
+        "fg": {"rx": 11534336, "tx": 1048576},
+        "bg": {"rx": 3145728, "tx": 2621440},
+        "fg_bg_split": true,
+        "bg_share": 0.301, "tx_share": 0.224,
+        "daily_total": [1048576, 2097152, 1572864, 3145728, 2621440, 4194304, 4718592],
+        "verdict": "ok",
+        "evidence": ["后台上行 374.5 KB/天，占该包流量 30%", "上传占比 22%（下载是消费，大比例上传更像往外送）", "今日 4.5 MB，日流量中位数 2.6 MB"]
+      },
+      "activity": {
+        "window_days": 7, "available": true, "reason": "",
+        "resumes_7d": 47, "background_resumes_7d": 6,
+        "foreground_services_7d": 2, "background_foreground_services_7d": 1,
+        "last_event_ts": 1767227564000,
+        "last_event": "2026-01-01 03:12:44 ACTIVITY_RESUMED（灭屏/锁屏中）"
+      },
       "call_surface": {
         "parsed": true, "error": null, "elapsed_ms": 128,
         "dex_files": ["classes.dex"], "bytes": 38214,
@@ -94,7 +116,27 @@
       "authorities": ["com.example.packed2.app.fileprovider"],
       "fg_ms_7d": 634000,
       "last_used": "2026-01-01 10:05:00",
-      "risks": ["已加壳(爱加密)：DEX 被加密，静态审计需先脱壳", "暴露组件 35 个：可被其他应用直接拉起/绑定"],
+      "risks": ["暴露组件 35 个：可被其他应用直接拉起/绑定", "已加壳(爱加密)：DEX 被加密，静态审计需先脱壳", "流量：后台上行 12.3 MB/天（占 95%，上传占比 99%）"],
+      "internet_permission": true,
+      "net": {
+        "window_days": 7, "available": true, "reason": "",
+        "wifi": {"rx": 1048576, "tx": 94371840},
+        "mobile": {"rx": 0, "tx": 0},
+        "fg": {"rx": 1048576, "tx": 4194304},
+        "bg": {"rx": 0, "tx": 90177536},
+        "fg_bg_split": true,
+        "bg_share": 0.945, "tx_share": 0.989,
+        "daily_total": [13631488, 13631488, 13631488, 13631488, 13631488, 13631488, 13631488],
+        "verdict": "background_upload",
+        "evidence": ["后台上行 12.3 MB/天，占该包流量 95%", "上传占比 99%（下载是消费，大比例上传更像往外送）", "后台密度 1.4 MB/分钟前台时长", "今日 13 MB，日流量中位数 13 MB"]
+      },
+      "activity": {
+        "window_days": 7, "available": true, "reason": "",
+        "resumes_7d": 12, "background_resumes_7d": 0,
+        "foreground_services_7d": 0, "background_foreground_services_7d": 0,
+        "last_event_ts": 1767192070000,
+        "last_event": "2025-12-31 22:41:10 ACTIVITY_RESUMED"
+      },
       "call_surface": {
         "parsed": true, "error": null, "elapsed_ms": 131,
         "dex_files": ["classes.dex"], "bytes": 27411,
@@ -138,7 +180,21 @@
       "authorities": [],
       "fg_ms_7d": 0,
       "last_used": "-",
-      "risks": ["暴露组件 1 个：可被其他应用直接拉起/绑定"],
+      "risks": ["暴露组件 1 个：可被其他应用直接拉起/绑定", "流量：无 INTERNET 权限却观测到 12.0 MB 流量：共享 uid / 系统代理 / 统计口径，三者之一"],
+      "internet_permission": false,
+      "net": {
+        "window_days": 7, "available": true, "reason": "",
+        "wifi": {"rx": 8388608, "tx": 4194304},
+        "mobile": {"rx": 0, "tx": 0},
+        "fg": {"rx": 0, "tx": 0},
+        "bg": {"rx": 8388608, "tx": 4194304},
+        "fg_bg_split": true,
+        "bg_share": 1.000, "tx_share": 0.333,
+        "daily_total": [1572864, 1572864, 1572864, 1572864, 1572864, 1572864, 3145728],
+        "verdict": "no_internet_permission",
+        "evidence": ["清单未请求 INTERNET 却有 12.0 MB 流量", "可能来源：与其他包共享 uid / 系统代理由他人转发 / ROM 统计口径"]
+      },
+      "activity": null,
       "call_surface": {
         "parsed": true, "error": null, "elapsed_ms": 153,
         "dex_files": ["classes.dex", "classes2.dex"], "bytes": 2102460,

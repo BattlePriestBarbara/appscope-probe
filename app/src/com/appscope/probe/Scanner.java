@@ -71,13 +71,24 @@ public final class Scanner {
         /** 加固厂商 → 命中该特征的包名列表（按厂商归类，便于一次性看清「谁用了壳」）。 */
         public final Map<String, List<String>> packerGroups = new LinkedHashMap<String, List<String>>();
         public boolean usageGranted;
+        /** 网络统计（NetworkStatsManager）这次能不能用；false 时 netReason 说明原因。 */
+        public boolean netGranted;
+        public String netReason = "";
+        /** 事件时间线（UsageEvents）这次能不能用。 */
+        public boolean timelineGranted;
+        public String timelineReason = "";
         public String device = "";
         public int sdk;
         public final List<String> notes = new ArrayList<String>();
-        /** 分阶段耗时（毫秒）：列出包 / 查用量 / 逐包取明细。 */
+        /** 分阶段耗时（毫秒）：列出包 / 查用量 / 逐包取明细 / 网络统计 / 事件扫描。 */
         public long msEnum;
         public long msUsage;
         public long msRecords;
+        public long msNet;
+        public long msEvents;
+        /** 有流量记录的 uid 数 / 扫过的事件条数（导出摘要用）。 */
+        public int netUids;
+        public long eventCount;
     }
 
     /**
@@ -138,13 +149,29 @@ public final class Scanner {
         res.msUsage = System.currentTimeMillis() - tUsage;
         res.usageGranted = usage != null;
 
+        // 网络字节：两次 queryDetails（Wi-Fi / 移动网络）在内存按 uid 聚合
+        TrafficProbe.Snapshot net = TrafficProbe.collect(ctx, Traffic.DEFAULT_WINDOW_DAYS,
+                System.currentTimeMillis());
+        res.msNet = net.ms;
+        res.netGranted = net.available;
+        res.netReason = net.reason;
+        res.netUids = net.byUid.size();
+
+        // 事件时间线：一次 queryEvents，单遍聚合，不落地保存事件
+        TimelineProbe.Snapshot tl = TimelineProbe.collect(ctx, Timeline.DEFAULT_WINDOW_DAYS,
+                System.currentTimeMillis());
+        res.msEvents = tl.ms;
+        res.timelineGranted = tl.available;
+        res.timelineReason = tl.reason;
+        res.eventCount = tl.eventCount;
+
         long tRecords = System.currentTimeMillis();
         for (PackageInfo pi : raw) {
             ApplicationInfo ai = pi.applicationInfo;
             if (ai == null) {
                 continue;
             }
-            res.apps.add(toRecord(pm, pi, ai, usage));
+            res.apps.add(toRecord(pm, pi, ai, usage, net, tl));
         }
         res.msRecords = System.currentTimeMillis() - tRecords;
 
@@ -161,13 +188,22 @@ public final class Scanner {
         if (!res.usageGranted) {
             res.notes.add("未获得「使用情况访问」，用量字段为空（首页可一键跳转授权）");
         }
+        if (!res.netGranted) {
+            res.notes.add("网络统计不可用：" + res.netReason + "（字节数为未知，不是 0）");
+        } else if (res.netReason != null && !res.netReason.isEmpty()) {
+            res.notes.add("网络统计部分可用：" + res.netReason);
+        }
+        if (!res.timelineGranted) {
+            res.notes.add("事件时间线不可用：" + res.timelineReason);
+        }
         return res;
     }
 
     // ------------------------------------------------------------------ 采集
 
     private static AppRecord toRecord(PackageManager pm, PackageInfo pi, ApplicationInfo ai,
-                                     Map<String, long[]> usage) {
+                                     Map<String, long[]> usage,
+                                     TrafficProbe.Snapshot net, TimelineProbe.Snapshot tl) {
         AppRecord r = new AppRecord();
         r.pkg = pi.packageName == null ? "" : pi.packageName;
 
@@ -212,6 +248,32 @@ public final class Scanner {
                 r.fg7d = u[0];
                 r.lastUsed = u[1];
             }
+        }
+
+        // 流量：按 uid 取（同一个 shared uid 的多个包会拿到同一份数字，这是系统的统计粒度）
+        if (net != null) {
+            if (net.available) {
+                Traffic.Report base = net.byUid.get(r.uid);
+                // 该 uid 本周期没有桶 ≠ 不可用：两者在统计上完全不是一回事
+                if (base == null) {
+                    r.net = new Traffic.Report();
+                    r.net.windowDays = Traffic.DEFAULT_WINDOW_DAYS;
+                    r.net.dailyTotal = new long[Traffic.DEFAULT_WINDOW_DAYS];
+                } else {
+                    // shared uid 的多个包共用同一份数字，但判定要各自独立 → 复制一份
+                    r.net = base.copy();
+                }
+            } else {
+                r.net = Traffic.unavailable(net.reason);
+            }
+        }
+        // 事件：按包名取；没有事件（从未进入前台）留 null，UI 显示「无记录」而非 0 次
+        if (tl != null) {
+            r.timeline = tl.available ? tl.byPkg.get(r.pkg) : Timeline.unavailable(tl.reason);
+        }
+        // 判定必须在 fg7d / internetPerm 都填好之后做
+        if (r.net != null) {
+            Traffic.judge(r.net, r.internetPerm, r.fg7d);
         }
         return r;
     }
@@ -358,6 +420,10 @@ public final class Scanner {
                 continue;
             }
             r.reqPerms++;
+            if ("android.permission.INTERNET".equals(name)) {
+                // 只是「声明了」；判「无网络权限却有流量」用的是这一条（声明面 vs 观测面）
+                r.internetPerm = true;
+            }
             if (granted != null && i < granted.length
                     && (granted[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0) {
                 r.grantedPerms++;
@@ -548,6 +614,15 @@ public final class Scanner {
             if (r.dangerPerms.size() >= 5) {
                 r.risks.add("危险权限 " + r.dangerPerms.size() + " 项");
             }
+            // 流量 / 后台活动：只有「判定不为 ok」或「灭屏期间动过」才进风险列表，
+            // 否则正常应用的每一行都会挂一条说明，风险筛选就失去意义了。
+            if (r.net != null && r.net.available && !Traffic.OK.equals(r.net.verdict)) {
+                r.risks.add("流量：" + r.net.verdictText());
+            }
+            if (r.timeline != null && r.timeline.available && r.timeline.bgResumes > 0) {
+                r.risks.add("灭屏/锁屏期间进入前台 " + r.timeline.bgResumes
+                        + " 次：在你不使用时自己动过（谁拉起的要看 L3）");
+            }
         }
     }
 
@@ -647,9 +722,29 @@ public final class Scanner {
                     .append(JsonUtil.q("数的是符号引用面，不是运行时调用次数"))
                     .append("},\n");
         }
+        sb.append("  \"traffic_summary\": {\"available\": ").append(r.netGranted)
+                .append(", \"reason\": ").append(JsonUtil.q(r.netReason == null ? "" : r.netReason))
+                .append(", \"uids\": ").append(r.netUids)
+                .append(", \"window_days\": ").append(Traffic.DEFAULT_WINDOW_DAYS)
+                .append(", \"elapsed_ms\": ").append(r.msNet)
+                .append(", \"boundary\": ")
+                .append(JsonUtil.q("按 uid 聚合的字节数，不含连接目标（传给谁要 VPN 层）；"
+                        + "同一 shared uid 的多个包共享同一份数字"))
+                .append("},\n");
+        sb.append("  \"usage_events_summary\": {\"available\": ").append(r.timelineGranted)
+                .append(", \"reason\": ").append(JsonUtil.q(r.timelineReason == null ? "" : r.timelineReason))
+                .append(", \"events\": ").append(r.eventCount)
+                .append(", \"window_days\": ").append(Timeline.DEFAULT_WINDOW_DAYS)
+                .append(", \"elapsed_ms\": ").append(r.msEvents)
+                .append(", \"boundary\": ")
+                .append(JsonUtil.q("事件级聚合，不含通知/屏幕内容；"
+                        + "能证明它在灭屏时活动过，不能证明是谁把它拉起来的"))
+                .append("},\n");
         sb.append("  \"timings_ms\": {\"enumerate\": ").append(r.msEnum)
                 .append(", \"usage\": ").append(r.msUsage)
                 .append(", \"records\": ").append(r.msRecords)
+                .append(", \"net\": ").append(r.msNet)
+                .append(", \"events\": ").append(r.msEvents)
                 .append(", \"surface\": ").append(msSurface).append("},\n");
 
         sb.append("  \"notes\": [");
@@ -730,6 +825,70 @@ public final class Scanner {
             }
         }
         return out.getAbsolutePath();
+    }
+
+    /**
+     * 流量概览（首页「流量概览」对话框用）：按近 N 天总字节从多到少，最多列 15 行。
+     *
+     * 排序键是总量，但每行显示的是 ↑上行 ↓下行 + 后台占比 —— 因为
+     * 「后台占比高的中等流量包」往往比「前台看视频的大流量包」更值得看。
+     */
+    public static String trafficText(final Result r) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("近 ").append(Traffic.DEFAULT_WINDOW_DAYS).append(" 天流量（按 uid 聚合，含前后台）\n\n");
+        if (!r.netGranted) {
+            sb.append("不可用：").append(r.netReason).append('\n');
+            sb.append("（这不是 0 流量，是本机/授权不允许读取网络统计）\n");
+            return sb.toString();
+        }
+        List<AppRecord> list = new ArrayList<AppRecord>();
+        for (AppRecord a : r.apps) {
+            if (a.net != null && a.net.available && a.net.total() > 0) {
+                list.add(a);
+            }
+        }
+        Collections.sort(list, new Comparator<AppRecord>() {
+            @Override
+            public int compare(AppRecord a, AppRecord b) {
+                long ta = a.net == null ? 0 : a.net.total();
+                long tb = b.net == null ? 0 : b.net.total();
+                if (tb != ta) {
+                    return tb > ta ? 1 : -1;
+                }
+                return a.pkg.compareTo(b.pkg);
+            }
+        });
+        int flagged = 0;
+        for (AppRecord a : list) {
+            if (!Traffic.OK.equals(a.net.verdict)) {
+                flagged++;
+            }
+        }
+        int rows = Math.min(15, list.size());
+        for (int i = 0; i < rows; i++) {
+            AppRecord a = list.get(i);
+            sb.append(a.net.line()).append("  ").append(trimLabel(a.label));
+            if (!Traffic.OK.equals(a.net.verdict)) {
+                sb.append("  ⚠").append(a.net.verdict);
+            }
+            sb.append('\n');
+        }
+        if (list.isEmpty()) {
+            sb.append("（近 7 天没有采集到任何流量桶）\n");
+        } else if (list.size() > rows) {
+            sb.append("… 另有 ").append(list.size() - rows).append(" 个包有小额流量\n");
+        }
+        sb.append("\n有流量记录 ").append(r.netUids).append(" 个 uid · 判定异常 ")
+                .append(flagged).append(" 个\n");
+        sb.append("边界：字节数不等于连接目标；域名/IP 要 VPN 层或 pcap（见 docs/observability.md）\n");
+        return sb.toString();
+    }
+
+    private static String trimLabel(String label) {
+        if (label == null) {
+            return "";
+        }
+        return label.length() <= 16 ? label : label.substring(0, 15) + "…";
     }
 
     /** 签名聚类摘要（首页「签名聚类」对话框用），按包数从多到少。 */

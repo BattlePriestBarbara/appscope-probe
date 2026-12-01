@@ -62,6 +62,13 @@ public class AppRecord {
     public long fg7d = 0;
     public long lastUsed = 0;
 
+    /** 清单里是否请求了 INTERNET。判「无网络权限却有流量」用。 */
+    public boolean internetPerm = false;
+    /** 近 N 天流量（NetworkStatsManager 按 uid 汇总）。null = 本次没采集（未授权/扫描不到该 uid）。 */
+    public Traffic.Report net;
+    /** 近 N 天后台活动（UsageEvents 事件级）。null = 本次没采集。 */
+    public Timeline.Report timeline;
+
     public List<String> risks = new ArrayList<String>();
 
     public int exposedTotal() {
@@ -81,8 +88,14 @@ public class AppRecord {
         if (exposedTotal() > 0) {
             sb.append("(暴露 ").append(exposedTotal()).append(')');
         }
+        if (net != null && net.available && net.total() > 0) {
+            sb.append(" · ").append(net.line());
+        }
         if (fg7d > 0) {
             sb.append(" · 7d ").append(JsonUtil.humanDuration(fg7d));
+        }
+        if (timeline != null && timeline.available && timeline.bgResumes > 0) {
+            sb.append(" · 灭屏拉起 ").append(timeline.bgResumes);
         }
         if (packed()) {
             sb.append(" · 壳:").append(packer);
@@ -188,6 +201,12 @@ public class AppRecord {
             sb.append("近 7 天前台  ").append(JsonUtil.humanDuration(fg7d)).append('\n');
             sb.append("最后使用      ").append(JsonUtil.ts(lastUsed)).append('\n');
         }
+        if (net != null) {
+            sb.append(net.toText());
+        }
+        if (timeline != null) {
+            sb.append(timeline.toText());
+        }
         return sb.toString();
     }
 
@@ -246,6 +265,9 @@ public class AppRecord {
         sb.append("\"fg_ms_7d\":").append(fg7d).append(',');
         sb.append("\"last_used\":").append(lastUsed).append(',');
         sb.append("\"risks\":").append(strArray(risks)).append(',');
+        sb.append("\"internet_permission\":").append(internetPerm).append(',');
+        sb.append("\"net\":").append(net == null ? "null" : net.toJson()).append(',');
+        sb.append("\"activity\":").append(timeline == null ? "null" : timeline.toJson()).append(',');
         sb.append("\"call_surface\":").append(surface == null ? "null" : surface.toJson());
         sb.append('}');
         return sb.toString();

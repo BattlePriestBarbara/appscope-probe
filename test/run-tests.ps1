@@ -35,20 +35,26 @@ $sources = @(
     (Join-Path $proj 'app\src\com\appscope\probe\DexSurface.java'),
     # AppRecord 也不引用 android.*，拉进来才能测「导出 JSON 里 apps[] 的真实形状」
     (Join-Path $proj 'app\src\com\appscope\probe\AppRecord.java'),
+    # 流量聚合与判定、后台活动时间线：同样是纯逻辑，阈值与状态机必须能在桌面上验
+    (Join-Path $proj 'app\src\com\appscope\probe\Traffic.java'),
+    (Join-Path $proj 'app\src\com\appscope\probe\Timeline.java'),
     (Join-Path $here 'com\appscope\probe\PackerTest.java'),
-    (Join-Path $here 'com\appscope\probe\DexSurfaceTest.java')
+    (Join-Path $here 'com\appscope\probe\DexSurfaceTest.java'),
+    (Join-Path $here 'com\appscope\probe\TrafficTest.java'),
+    (Join-Path $here 'com\appscope\probe\TimelineTest.java')
 )
 foreach ($s in $sources) { if (-not (Test-Path $s)) { throw "缺少源文件：$s" } }
 
-Write-Host "[1/3] javac" -ForegroundColor Yellow
+Write-Host "[1/5] javac" -ForegroundColor Yellow
 & $javac -encoding UTF-8 -d $outDir $sources
 if ($LASTEXITCODE -ne 0) { throw 'javac 失败' }
 
-# 两个测试类各自是一个 main，任何一个非 0 都算失败
-$mains = @('com.appscope.probe.PackerTest', 'com.appscope.probe.DexSurfaceTest')
+# 每个测试类各自是一个 main，任何一个非 0 都算失败
+$mains = @('com.appscope.probe.PackerTest', 'com.appscope.probe.DexSurfaceTest',
+    'com.appscope.probe.TrafficTest', 'com.appscope.probe.TimelineTest')
 $step = 2
 foreach ($m in $mains) {
-    Write-Host "[$step/3] run $m" -ForegroundColor Yellow
+    Write-Host "[$step/5] run $m" -ForegroundColor Yellow
     & $java '-cp' $outDir $m
     if ($LASTEXITCODE -ne 0) { throw "单元测试未全部通过（$m exit=$LASTEXITCODE）" }
     $step++

@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private SimpleAdapter adapter;
     private EditText search;
     private CheckBox onlyRisky;
+    private CheckBox onlyTraffic;
     private TextView status;
     private int pad;
     private boolean scanning;
@@ -95,6 +96,17 @@ public class MainActivity extends Activity {
         });
         root.addView(onlyRisky);
 
+        onlyTraffic = new CheckBox(this);
+        onlyTraffic.setText("只看流量 / 后台活动异常");
+        onlyTraffic.setTextSize(13f);
+        onlyTraffic.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                applyFilter();
+            }
+        });
+        root.addView(onlyTraffic);
+
         root.addView(buttonRow(
                 button("重新扫描", new View.OnClickListener() {
                     @Override
@@ -124,6 +136,12 @@ public class MainActivity extends Activity {
                 })));
 
         root.addView(buttonRow(
+                button("流量概览", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        showTraffic();
+                    }
+                }),
                 button("使用情况授权", new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -168,7 +186,7 @@ public class MainActivity extends Activity {
             return;
         }
         scanning = true;
-        status.setText("扫描中…（枚举包 / 组件 / 签名 / 用量）");
+        status.setText("扫描中…（枚举包 / 组件 / 签名 / 用量 / 流量 / 事件）");
         final long t0 = System.currentTimeMillis();
         new Thread(new Runnable() {
             @Override
@@ -207,6 +225,7 @@ public class MainActivity extends Activity {
         int sys = 0;
         int risky = 0;
         int packed = 0;
+        int netBad = 0;
         for (AppRecord r : result.apps) {
             if (r.systemApp) {
                 sys++;
@@ -216,6 +235,9 @@ public class MainActivity extends Activity {
             }
             if (r.packed()) {
                 packed++;
+            }
+            if (trafficAnomaly(r)) {
+                netBad++;
             }
         }
         String usage = result.usageGranted ? "已授权" : "未授权";
@@ -228,14 +250,23 @@ public class MainActivity extends Activity {
         if (packed > 0) {
             sb.append(" · 已加壳 ").append(packed);
         }
+        if (netBad > 0) {
+            sb.append(" · 流量/后台异常 ").append(netBad);
+        }
         if (!result.signerGroups.isEmpty()) {
             sb.append(" · 共享签名组 ").append(result.signerGroups.size());
         }
         sb.append('\n');
-        sb.append("使用情况访问：").append(usage);
+        sb.append("使用情况访问：").append(usage)
+                .append(" · 网络统计：").append(result.netGranted ? "可用" : "不可用");
+        if (result.timelineGranted) {
+            sb.append(" · 事件 ").append(result.eventCount).append(" 条");
+        }
         sb.append(" · 总 ").append(elapsedMs).append(" ms");
         sb.append("（枚举 ").append(result.msEnum)
                 .append(" / 用量 ").append(result.msUsage)
+                .append(" / 网络 ").append(result.msNet)
+                .append(" / 事件 ").append(result.msEvents)
                 .append(" / 明细 ").append(result.msRecords).append("）");
         for (String n : result.notes) {
             sb.append('\n').append("※ ").append(n);
@@ -259,11 +290,15 @@ public class MainActivity extends Activity {
         }
         String q = search.getText().toString().trim().toLowerCase(Locale.getDefault());
         boolean riskyOnly = onlyRisky.isChecked();
+        boolean trafficOnly = onlyTraffic != null && onlyTraffic.isChecked();
 
         shown.clear();
         rows.clear();
         for (AppRecord r : result.apps) {
             if (riskyOnly && r.risks.isEmpty()) {
+                continue;
+            }
+            if (trafficOnly && !trafficAnomaly(r)) {
                 continue;
             }
             if (!q.isEmpty()) {
@@ -315,6 +350,8 @@ public class MainActivity extends Activity {
                 .setMessage("要不要顺带写入 DEX 调用面（敏感 API / SDK / 域名）？\n\n"
                         + "· 快速：只写元数据，1~2 秒；\n"
                         + "· 含调用面：逐个解 classes*.dex，" + eta + "（让屏幕亮着）；\n\n"
+                        + "流量（按 uid 的字节数 + 前后台）与后台活动（灭屏期间是否被拉起）"
+                        + "已经在扫描时采集，两种导出都会写入。\n\n"
                         + "调用面记的是「引用了哪些符号」，不是运行时调用次数；\n"
                         + "详情页已经分析过的包会直接命中缓存，不再重解。")
                 .setPositiveButton("含调用面", new DialogInterface.OnClickListener() {
@@ -426,6 +463,26 @@ public class MainActivity extends Activity {
                 }
             }
         }
+    }
+
+    /** 「异常」= 流量判定不为 ok，或灭屏/锁屏期间被拉起过。两者都属于「行为」，不属于「元数据」。 */
+    private static boolean trafficAnomaly(AppRecord r) {
+        if (r.net != null && r.net.available && !Traffic.OK.equals(r.net.verdict)) {
+            return true;
+        }
+        return r.timeline != null && r.timeline.available && r.timeline.bgResumes > 0;
+    }
+
+    private void showTraffic() {
+        if (result == null) {
+            Toast.makeText(this, "还没扫描完成", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("流量 / 后台活动概览")
+                .setMessage(Scanner.trafficText(result))
+                .setPositiveButton("关闭", null)
+                .show();
     }
 
     private void showPackers() {

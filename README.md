@@ -25,6 +25,7 @@
 | 签名聚类 | 按签名证书 SHA-256 分组，一眼看出哪些包同源（同平台签名/二次打包） | `签名聚类` 按钮 |
 | 风险标记 | **仅第三方**：可调试、允许备份、组件暴露、危险权限、侧载无安装器记录、已加壳 | 列表 `⚠N`、`只看有风险标记` |
 | 7 天用量 | `UsageStatsManager` 前台时长 + 最近使用时间 | 详情页 |
+| **流量与后台活动** | `NetworkStatsManager` 按 uid 聚合近 7 天字节（Wi-Fi / 移动网络、前台 / 后台分开），给出可辩护判定 `traffic_spike` / `background_upload` / `no_internet_permission`；同时扫一次 `UsageEvents` 数出**灭屏或锁屏期间进入前台**的次数 —— 这是「它在你不用的时候自己动过」的客观证据（[`docs/observability.md`](docs/observability.md)） | 列表行 `↑2.6 MB ↓10.4 MB/7d · 后台 81%`、`只看流量 / 后台活动异常`、**流量概览** 对话框、详情页【流量】【后台活动】、导出 `net` / `activity` |
 | 导出 JSON | 写进应用外部目录（无存储权限），写完先自检通道再让用户点「分享」；导出时可选「快速」（只元数据，1~2 秒）或「含调用面」（逐包解 DEX，分钟级） | `导出 JSON` |
 | 现算哈希 | 详情页按需现算该 APK 的 SHA-256，与宿主 `sha256sum` 逐位一致 | 详情页 |
 | **DEX 调用面分析** | 详情页按需解 `classes*.dex` 的符号表（type/method/field ids + 字符串池），列出**引用了哪些敏感 API、集成哪些 SDK、连哪些域名/IP、命中哪些壳字符串**；纯 Java 零依赖、不联网（[`docs/call-surface.md`](docs/call-surface.md)） | 详情页「分析 DEX 调用面」；导出时选「含调用面」写进 `call_surface` |
@@ -150,12 +151,13 @@ DIE 的判据 `APK.isArchiveRecordPresent("lib/armeabi-v7a/libprotectClass.so")`
 
 | 区域 | 内容 |
 | --- | --- |
-| 状态栏 | 设备型号 / API、应用总数（系统 / 三方）、带风险标记数、**已加壳数**、共享签名组数、使用权限状态、分阶段耗时 |
+| 状态栏 | 设备型号 / API、应用总数（系统 / 三方）、带风险标记数、**已加壳数**、**流量/后台异常数**、共享签名组数、使用权限与网络统计状态、事件条数、分阶段耗时 |
 | 搜索 | 应用名 / 包名 / 签名 SHA-256 前 8 位 / **加固厂商名**，实时过滤 |
 | 只看有风险标记 | 勾选后只保留被打标的应用（仅第三方） |
-| 动作按钮 | 重新扫描 / 签名聚类 / **加固分布** / 导出 JSON / 使用情况授权 |
-| 列表行 | `标签 ⚠` + `包名 · 版本 · uid · 签名前缀 · 组件数(暴露数) · 壳:厂商 · ⚠N` |
-| 详情页 | 基本信息、风险标记、签名（SHA-256 / 主题 / 有效期）、共享签名数、**加固 / 加壳**、权限、组件与暴露清单、Authority、7 天前台时长、最近使用；可「复制全文」、可按需现算 APK SHA-256、可按需**分析 DEX 调用面**（结果追加到正文末尾） |
+| 只看流量 / 后台活动异常 | 勾选后只保留 `verdict != ok` 或「灭屏期间被拉起过」的应用 |
+| 动作按钮 | 重新扫描 / 签名聚类 / **加固分布** / 导出 JSON / **流量概览** / 使用情况授权 |
+| 列表行 | `标签 ⚠` + `包名 · 版本 · uid · 签名前缀 · 组件数(暴露数) · ↑上行 ↓下行/7d · 后台占比 · 灭屏拉起 N · 壳:厂商 · ⚠N` |
+| 详情页 | 基本信息、风险标记、签名（SHA-256 / 主题 / 有效期）、共享签名数、**加固 / 加壳**、权限、组件与暴露清单、Authority、7 天前台时长、最近使用、**【流量】、【后台活动】**；可「复制全文」、可按需现算 APK SHA-256、可按需**分析 DEX 调用面**（结果追加到正文末尾） |
 
 ## 进一步：从「包里有什么」到「运行时做了什么」
 
@@ -166,8 +168,8 @@ DIE 的判据 `APK.isArchiveRecordPresent("lib/armeabi-v7a/libprotectClass.so")`
 | --- | --- | --- |
 | 包结构 / 加壳 / 签名 / 组件 | ✅ **已实现** | 本仓库（L0） |
 | 前台时长、最后使用时间 | ✅ 可做 | `UsageStatsManager`，需「使用情况访问」授权（L1） |
-| 前台/后台切换、锁屏期间的活动、前台服务起停 | ⚠️ 只能推断 | `UsageEvents`（L1.5，规划中） |
-| 按 uid 的流量字节 | ✅ 可做 | `NetworkStatsManager`（L1.6，规划中） |
+| 前台/后台切换、锁屏期间的活动、前台服务起停 | ✅ **已实现（聚合）** | `UsageEvents` 单遍聚合：`resumes_7d` / `background_resumes_7d` / `foreground_services_7d`（L1.5）；逐条时间线明细刻意不导出 |
+| 按 uid 的流量字节（含前台/后台拆分） | ✅ **已实现** | `NetworkStatsManager`：`queryDetails` 拿总量、`queryDetailsForUidTagState` 拿前台，后台 = 总量 − 前台（L1.6） |
 | 连了哪些域名 / IP | ⚠️ 需 VPN 授权 | `VpnService`（L2） |
 | 通知内容 / 屏幕内容 | ⚠️ 需通知使用权 / 无障碍，极敏感 | L2，默认不做 |
 | **引用了哪些敏感 API / SDK / 连哪些域名（静态）** | ✅ **已实现** | `DexSurface` 解 DEX 符号表（详情页按需，见 [`docs/call-surface.md`](docs/call-surface.md)） |
@@ -206,12 +208,18 @@ AppScope-Packer/
 │     ├─ Packers.java             ★ 加固 / 加壳特征表与匹配逻辑（纯 String，可单测）
 │     ├─ SurfaceRules.java        ★ 调用面判据表：能力 / SDK / 壳字符串 / 反分析串（纯 String）
 │     ├─ DexSurface.java          ★ DEX 符号表解析：能力、SDK、域名、IP、壳线索（纯 Java，可单测）
+│     ├─ Traffic.java             ★ 流量聚合与判定：阈值、后台占比、突增、无网络权限（纯 Java，可单测）
+│     ├─ TrafficProbe.java        NetworkStatsManager 采集：两次 queryDetails + 一次前台桶查询
+│     ├─ Timeline.java            ★ 后台活动状态机：灭屏/锁屏 + 前台事件（纯 Java，可单测）
+│     ├─ TimelineProbe.java       UsageEvents 采集：一次 queryEvents，单遍喂给聚合器
 │     ├─ AppRecord.java           数据模型 + 详情文本 + JSON 序列化片段
 │     ├─ JsonUtil.java            手写 JSON 转义（零依赖，别拼字符串手搓）
 │     └─ ExportProvider.java      只读 ContentProvider，供「分享」交出导出文件
 ├─ test/
 │  ├─ com/appscope/probe/PackerTest.java      21 条纯 JVM 用例
-│  ├─ com/appscope/probe/DexSurfaceTest.java  30 条纯 JVM 用例（手搓最小 DEX）
+│  ├─ com/appscope/probe/DexSurfaceTest.java  47 条纯 JVM 用例（手搓最小 DEX）
+│  ├─ com/appscope/probe/TrafficTest.java     57 条纯 JVM 用例（阈值边界 / 无 INTERNET 判定 / JSON）
+│  ├─ com/appscope/probe/TimelineTest.java    38 条纯 JVM 用例（灭屏与锁屏状态机 / 接线）
 │  └─ run-tests.ps1                           javac + java 直跑，不用模拟器
 ├─ tools/
 │  ├─ observe-adb.ps1             桌面侧取证：抓 12 份系统视图，按包名/uid 过滤 + 生成汇总
@@ -259,6 +267,45 @@ AppScope-Packer/
 - 完整字段表见 [`docs/json-schema.md`](docs/json-schema.md)，可直接运行的样例见
   [`samples/sample-export.desensitized.json`](samples/sample-export.desensitized.json)。
 
+### 流量与后台活动（两种导出都会写）
+
+这两块在**扫描时**就已经采集，所以「快速」和「含调用面」两种模式都会带上，导出本身不额外花时间：
+
+```json
+"net": {
+  "window_days": 7, "available": true, "reason": "",
+  "wifi": {"rx": 10485760, "tx": 2097152},
+  "mobile": {"rx": 0, "tx": 0},
+  "fg": {"rx": 8388608, "tx": 1048576},
+  "bg": {"rx": 2097152, "tx": 1048576},
+  "fg_bg_split": true, "bg_share": 0.200, "tx_share": 0.167,
+  "daily_total": [1048576, 2097152, 1572864, 3145728, 2621440, 4194304, 4718592],
+  "verdict": "ok",
+  "evidence": ["后台上行 299.6 KB/天，占该包流量 20%", "上传占比 17%（下载是消费，大比例上传更像往外送）"]
+},
+"activity": {
+  "window_days": 7, "available": true, "reason": "",
+  "resumes_7d": 47, "background_resumes_7d": 6,
+  "foreground_services_7d": 2, "background_foreground_services_7d": 1,
+  "last_event_ts": 1767227564000,
+  "last_event": "2026-01-01 03:12:44 ACTIVITY_RESUMED（灭屏/锁屏中）"
+}
+```
+
+- `net.available: false` 时**必须读 `net.reason`**：那是「读不到」（未授权 / ROM 限制 / 移动网络 subscriberId 受限），不是「没有流量」；
+- `activity: null` 表示该包 7 天内没有任何前台事件（从没用过），与「有记录但为 0」不是一回事；
+- `verdict` 是枚举，阈值集中在 `Traffic.java` 顶部，改一行即可：
+
+  | verdict | 触发条件（默认阈值） |
+  | --- | --- |
+  | `no_internet_permission` | 清单没请求 `INTERNET` 却有字节数 → 共享 uid / 系统代理 / 统计口径，三选一必须人工判 |
+  | `background_upload` | 后台上行 ≥ 10 MB/天 **且** 后台占比 ≥ 70% **且** 上传占比 ≥ 50% |
+  | `traffic_spike` | 今日 ≥ 20 MB **且** 今日 > 3 × 7 天日流量中位数（用中位数，单日暴涨不污染基线） |
+  | `unavailable` | 查询失败；此时所有字节为 0，但 `available: false` |
+
+- 顶层 `traffic_summary` / `usage_events_summary` 记录可用性、有流量的 uid 数、扫过的事件条数、耗时与边界说明；
+- 同一个 `shared uid` 下的多个包会拿到**同一份数字** —— 系统的统计粒度就是 uid，这点没法在 APK 里拆开。
+
 ### 可选：把 DEX 调用面一起写进去
 
 点「导出 JSON」先弹二选一（重活不默认开，与「哈希按需算」同一条原则）：
@@ -294,8 +341,9 @@ AppScope-Packer/
 powershell -NoProfile -ExecutionPolicy Bypass -File .\test\run-tests.ps1
 ```
 
-`Packers`、`DexSurface`、`AppRecord` 都只处理 `String` / `byte[]`、不引用任何 `android.*` 类，所以判据、
-解析器与导出 JSON 片段都能在桌面上秒级回归，不需要模拟器。当前 **68 条**用例（21 + 47）。
+`Packers`、`DexSurface`、`Traffic`、`Timeline`、`AppRecord` 都只处理 `String` / `byte[]` / 数字、不引用任何
+`android.*` 类，所以判据、解析器、判定阈值与导出 JSON 片段都能在桌面上秒级回归，不需要模拟器。
+当前 **163 条**用例（21 + 47 + 57 + 38）。
 
 `PackerTest`（21 条）覆盖：三类判据、大小写不敏感、`.so` 版本号后缀、
 多厂商合并、同厂商多证据不拆家、近似名不误报（`ijiami.dat.bak`、`libjiagu.so.txt`、`libjiagu.socks`）、空输入，
@@ -311,6 +359,15 @@ DIE 里的泛化判据（`assets/crash`、`assets/pk`）必须不命中，`libil
 **改特征表之后的固定动作**：先跑单测，再装到一台已有真实 App 的设备上看「加固分布」——
 真实样本才能暴露归属错误（把 A 家的类名记成 B 家这种事，单测按你的错误预期写会一起错）。
 
+`TrafficTest`（57 条）覆盖：Wi-Fi/移动与前台/后台的加法不串、ROM 只给合并桶时 `split=false`、
+阈值边界（后台占比 / 上传占比 / 后台上行）、突增地板（3 KB → 12 KB 不报）、
+「无 INTERNET 却有流量」优先级最高、`unavailable` 与「0 字节」必须可区分、中位数（含零与空数组）、
+`verdict` 幂等、JSON 键名 / 三位小数 / 转义 / 括号配平、shared uid 下 `copy()` 的独立判定，以及它与 `AppRecord` 拼接后的真实形状。
+
+`TimelineTest`（38 条）覆盖：亮屏 / 灭屏 / 锁屏 / 关机开机四种状态下的 `background_resumes_7d`、
+前台服务计数、`OTHER` 与空包名不计入、多包互不影响、`last_event` 文案、`line()` 在无前台记录时为空、
+JSON 字段与 `activity: null` 的语义。
+
 端到端自测建议顺序：
 
 1. `-Release` 构建 → `aapt2 dump badging` 确认无 `application-debuggable`；
@@ -325,6 +382,12 @@ DIE 里的泛化判据（`assets/crash`、`assets/pk`）必须不命中，`libil
 7. 导出时选「含调用面」：状态栏应从 `调用面 1/N` 走到 `N/N`，期间 **不 ANR**、可返回；
    产物里 `call_surface_included: true`、`call_surface_summary.failed` 只统计真的读不到的包；
    刚在详情页分析过的那个包，`call_surface.elapsed_ms` 明显小于其他包（命中缓存）。
+8. 流量自测：先用 `adb shell dumpsys netstats detail | Select-String 'uid=10'` 记一个真实数字，
+   与应用里同一个 uid 的包的 `↑/↓` 对拍（数量级一致即可，注意 KB/MB 换算）；
+   关掉移动数据再重扫，`traffic_summary.reason` 应说明移动网络不可读，而**不能**把蜂窝流量写成 0。
+9. 后台活动自测：锁屏放置 10 分钟再解锁重扫 —— 期间被拉起过的包
+   `background_resumes_7d > 0`，列表行出现 `灭屏拉起 N`，详情页【后台活动】的 `last_event` 带「灭屏/锁屏中」；
+   同时确认 `usage_events_summary.events` 与 `dumpsys usagestats` 的量级相当（几十到几万条）。
 
 ## 常见问题
 

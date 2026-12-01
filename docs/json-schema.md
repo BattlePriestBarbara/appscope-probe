@@ -154,32 +154,71 @@ if d.get("call_surface_included"):
     print(caps.pivot_table(index="package", columns="label", values="count").fillna(0).astype(int))
 ```
 
-## v1.1 规划字段（尚未实现）
+## v1.1 行为字段（已实现：流量 / 后台活动）
 
-> 下面这些字段**当前导出的 JSON 里没有**。它们对应 [`observability.md`](observability.md) 的 L1.5 / L1.6，
-> 目标是回答「它有没有在我不用的时候自己动」—— 这是静态信息永远给不出的那一类结论。
+> 这一节对应 [`observability.md`](observability.md) 的 L1.5 / L1.6，回答的是
+> 「它有没有在我不用的时候自己动」—— 静态信息永远给不出的那一类结论。
+> 两块都在**扫描时**采集，与导出模式无关：「快速」和「含调用面」都会写。
 
 ### 顶层新增
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
-| `usage_events_window_days` | int | 事件时间线的回溯天数（默认 7） |
-| `network_unavailable` | bool | 本机 `NetworkStatsManager` 不可用（部分 ROM 返回空），true 时下面的字节数一律为 0 且不代表没流量 |
+| `traffic_summary.available` | bool | 本次是否读到网络统计。false 时各 app 的 `net` 字节为 0，且**不代表没流量** |
+| `traffic_summary.reason` | string | 不可用 / 部分可用的原因（未授权、ROM 限制、移动网络 subscriberId 受限…） |
+| `traffic_summary.uids` | int | 有流量桶的 uid 数 |
+| `traffic_summary.window_days` | int | 回溯天数（默认 7） |
+| `traffic_summary.elapsed_ms` | int | 采集耗时 |
+| `traffic_summary.boundary` | string | 边界说明：不含连接目标；shared uid 共享同一份数字 |
+| `usage_events_summary.available` / `reason` | bool / string | 同上，对应事件时间线 |
+| `usage_events_summary.events` | int | 扫过的事件条数（含屏幕 / 锁屏事件） |
+| `usage_events_summary.window_days` / `elapsed_ms` / `boundary` | int / int / string | 同上 |
+
+`timings_ms` 相应增加 `net` 与 `events` 两段。
 
 ### `apps[]` 新增
 
 | 字段 | 类型 | 含义 | 来源 |
 | --- | --- | --- | --- |
-| `net_bytes_7d` | object | `{ wifi_rx, wifi_tx, mobile_rx, mobile_tx }`，单位字节 | `NetworkStatsManager` |
-| `resumes_7d` | int | 7 天内进入前台次数 | `UsageEvents` 的 `ACTIVITY_RESUMED` |
-| `background_resumes_7d` | int | **灭屏或锁屏期间**进入前台的次数（最有信息量的一个数） | `ACTIVITY_RESUMED` 与 `SCREEN_NON_INTERACTIVE`/`KEYGUARD_SHOWN` 状态配对 |
-| `foreground_services_7d` | int | 前台服务启动次数 | `FOREGROUND_SERVICE_START`（高版本才有） |
-| `last_event` | string | 最近一条相关事件，如 `2026-01-01 03:12:44 ACTIVITY_RESUMED (screen off, locked)` | `UsageEvents` |
-| `events_7d` | object[] | 明细（可选，默认不导出，避免文件过大）：`{ ts, type, screen_off, locked }` | `UsageEvents` |
+| `internet_permission` | bool | 清单里是否请求了 `INTERNET`（判 `no_internet_permission` 用） | `PackageManager` |
+| `net` | object \| null | 见下；`null` 只在本次完全没采集时出现 | `NetworkStatsManager` |
+| `activity` | object \| null | 见下；`null` = 7 天内该包没有任何前台事件（从没用过） | `UsageEvents` |
 
-设计约束（实现时请守住）：
+#### `net`
 
-1. **事件只按包聚合**，不记录通知内容、不记录输入内容 —— 保持"元数据"定位，不做内容监控；
-2. 时间线一次 `queryEvents` 扫完，和现有的一次 `ZipFile` 遍历同一思路：**别为每个包反复查询**；
-3. 高版本才有的事件类型要按 `Build.VERSION.SDK_INT` 判断，低版本只出 `resumes_7d`；
-4. 拿不到数据（未授权 / ROM 限制）时字段置 0 并置 `network_unavailable`/`notes`，**不要静默当成"没有活动"**。
+| 字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `window_days` | int | 回溯天数 |
+| `available` | bool | false = 读不到；此时必须读 `reason`，**不能当 0** |
+| `reason` | string | 不可用原因 |
+| `wifi` / `mobile` | object | `{rx, tx}`，单位字节。分开记是因为「后台走蜂窝」比「后台走 Wi-Fi」严重 |
+| `fg` / `bg` | object | `{rx, tx}`，前台 / 后台拆分；由「总量 − 前台桶」算出 |
+| `fg_bg_split` | bool | ROM 是否真的提供了前台桶。false 时 `bg` 恒为 0，**不能**据此说「没有后台流量」 |
+| `bg_share` / `tx_share` | number | 3 位小数：后台占比、上传占比 |
+| `daily_total` | int[] | 逐日总流量（最后一位是今天），用于突增判定与画图 |
+| `verdict` | string | `ok` \| `traffic_spike` \| `background_upload` \| `no_internet_permission` \| `unavailable` |
+| `evidence` | string[] | 判定依据，含具体数字；**不输出评分**（分数无法反驳，结论可以） |
+
+阈值全部是 `Traffic.java` 顶部的常量：后台占比 ≥ 0.70、上传占比 ≥ 0.50、后台上行 ≥ 10 MB/天、
+突增 = 今日 ≥ 20 MB 且 > 3 × 7 天日流量中位数。
+
+#### `activity`
+
+| 字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `window_days` | int | 回溯天数 |
+| `available` / `reason` | bool / string | 同上 |
+| `resumes_7d` | int | 进入前台次数（`ACTIVITY_RESUMED`） |
+| `background_resumes_7d` | int | **灭屏或锁屏期间**进入前台的次数（本层最有信息量的一个数） |
+| `foreground_services_7d` | int | 前台服务启动次数（`FOREGROUND_SERVICE_START`，API 29+ 才有该事件） |
+| `background_foreground_services_7d` | int | 其中发生在灭屏/锁屏期间的次数 |
+| `last_event_ts` | int | 最近一次相关事件的毫秒时间戳 |
+| `last_event` | string | 如 `2026-01-01 03:12:44 ACTIVITY_RESUMED（灭屏/锁屏中）` |
+
+### 设计约束（实现时守住）
+
+1. **只按包聚合**：不记录通知内容、不记录屏幕内容、不导出逐条事件明细 —— 保持「元数据 + 事件计数」的定位；
+2. **别逐包查询**：一次 `queryEvents` + 每种网络类型各两次 `queryDetails*`；几百个包逐个查是 binder 灾难；
+3. 高版本才有的桥段（`FOREGROUND_SERVICE_*`、`SCREEN_*`、`KEYGUARD_*`）在低版本自然缺失，
+   计数为 0 而 `available` 仍为 true —— 这是「没这个事件类型」，不是「没发生」；
+4. 拿不到数据时一律 `available=false` + `reason`，**绝不静默当成「没有流量 / 没有活动」**。

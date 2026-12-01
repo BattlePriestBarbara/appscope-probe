@@ -41,9 +41,9 @@
 | 层 | 需要什么 | 能观测到什么 | 典型用途 | 本仓库 |
 | --- | --- | --- | --- | --- |
 | **L0 静态** | 装个 APK | 包名、签名、组件、权限、APK 里有没有壳特征 | 判断"这是什么、可不可疑" | ✅ 已实现 |
-| **L1 聚合用量** | L0 + 使用情况访问授权 | 前台时长、最后使用时间（按天聚合） | "谁在偷跑、谁很久没开" | 部分（7 天前台时长） |
-| **L1.5 事件时间线** | 同上 | 前台/后台切换、屏幕亮灭、锁屏、前台服务起停、通知出现 | "锁屏期间被拉起"这类行为 | 📋 规划（v1.1） |
-| **L1.6 网络字节** | 同上 | 按 uid 的收发字节数（Wi-Fi / 移动网络，按天） | "后台流量大户" | 📋 规划（v1.1） |
+| **L1 聚合用量** | L0 + 使用情况访问授权 | 前台时长、最后使用时间（按天聚合） | "谁在偷跑、谁很久没开" | ✅ 已实现（7 天前台时长 + 最近使用） |
+| **L1.5 事件时间线** | 同上 | 前台/后台切换、屏幕亮灭、锁屏、前台服务起停、通知出现 | "锁屏期间被拉起"这类行为 | ✅ 已实现（**按包聚合**：进入前台 / 灭屏拉起 / 前台服务次数；不导出逐条明细） |
+| **L1.6 网络字节** | 同上 | 按 uid 的收发字节数（Wi-Fi / 移动网络，按天，含前台/后台拆分） | "后台流量大户" | ✅ 已实现（`verdict` + `evidence`，见 §3.4） |
 | **L2 授权增强** | 用户再单独授权 | 通知内容、屏幕内容、连接目标域名 | 深度取证 | 📋 设计（v1.2，默认关闭） |
 | **L3 root / 内核** | root + frida / eBPF / ADB | syscall、文件访问、内存、完整 dumpsys、全量日志 | 真正的"它做了什么" | 仅桌面脚本（`tools/observe-adb.ps1`，需 ADB） |
 
@@ -114,24 +114,52 @@ adb shell dumpsys media.camera | Select-String 'Client|com.tencent.mobileqq'
 adb shell dumpsys audio        | Select-String 'Recording|com.tencent.mobileqq'
 ```
 
-### 3.4 建议的 v1.1 数据形态
+### 3.4 已实现的数据形态（v1.1）
 
-给每个应用加几段（字段说明见 [`json-schema.md`](json-schema.md) 的「v1.1 规划字段」）：
+每个应用多了 `net` 与 `activity` 两段（字段说明见 [`json-schema.md`](json-schema.md) 的「v1.1 行为字段」），
+判定结果由 `Traffic.verdict` 给出，**只有枚举 + 证据，没有评分**：
 
 ```json
 {
   "package": "com.example.im.app",
   "fg_ms_7d": 1830000,
-  "net_bytes_7d": { "wifi_rx": 10485760, "wifi_tx": 2097152, "mobile_rx": 2097152, "mobile_tx": 524288 },
-  "resumes_7d": 47,
-  "background_resumes_7d": 6,
-  "foreground_services_7d": 2,
-  "last_event": "2026-01-01 03:12:44 ACTIVITY_RESUMED (screen off, locked)"
+  "internet_permission": true,
+  "net": {
+    "window_days": 7, "available": true, "reason": "",
+    "wifi": {"rx": 10485760, "tx": 2097152},
+    "mobile": {"rx": 2097152, "tx": 524288},
+    "fg": {"rx": 11534336, "tx": 1048576},
+    "bg": {"rx": 1048576, "tx": 1572864},
+    "fg_bg_split": true,
+    "bg_share": 0.106, "tx_share": 0.179,
+    "daily_total": [1048576, 2097152, 1572864, 3145728, 2621440, 4194304, 4718592],
+    "verdict": "ok",
+    "evidence": ["后台上行 219.4 KB/天，占该包流量 11%", "上传占比 18%", "今日 4.5 MB，日流量中位数 2.6 MB"]
+  },
+  "activity": {
+    "window_days": 7, "available": true, "reason": "",
+    "resumes_7d": 47, "background_resumes_7d": 6,
+    "foreground_services_7d": 2, "background_foreground_services_7d": 1,
+    "last_event_ts": 1767227564000,
+    "last_event": "2026-01-01 03:12:44 ACTIVITY_RESUMED（灭屏/锁屏中）"
+  }
 }
 ```
 
-`background_resumes_7d`（灭屏或锁屏期间的启动次数）是最有信息量的一个数：它把"7 天用了多久"
+`background_resumes_7d`（灭屏或锁屏期间的进入前台次数）是最有信息量的一个数：它把"7 天用了多久"
 升级成"**它有没有在你不用它的时候自己动**"。
+
+「流量过大 / 未知流量」怎么判，全在 `Traffic.judge()` 里，四条判据：
+
+| 判据 | 默认阈值 | 想抓住什么 |
+| --- | --- | --- |
+| 无 INTERNET 权限却有字节 | `!internet_permission && total > 0` | 共享 uid / 系统代理 / ROM 统计口径 —— 声明面与观测面直接矛盾 |
+| 后台持续上传 | 后台上行 ≥ 10 MB/天 且 后台占比 ≥ 70% 且 上传占比 ≥ 50% | 不用它时在往外送 |
+| 单日突增 | 今日 ≥ 20 MB 且 > 3 × 7 天日流量中位数 | 一次性大量拉取/上传 |
+| （不作为判据）总量大 | — | 前台看视频的大流量是正常消费，不该报警 |
+
+**"传给谁"仍然不在这层**：字节数里没有目的地。要域名/IP 只能上 L2 的 `VpnService`，
+而 VPN 需要 `INTERNET` 权限（转发流量），会破坏本仓库"不联网"的设计承诺 —— 见 §4.3 与 §7。
 
 ## 4. L2：三条需要用户单独授权的"重武器"
 
@@ -215,10 +243,14 @@ adb shell dumpsys audio        | Select-String 'Recording|com.tencent.mobileqq'
 | --- | --- | --- | --- |
 | v1.1 | `UsageEvents` 时间线 + `NetworkStats` 字节数 + 「后台活动」列/筛选 + JSON 字段 | 中（1 个新页面 + 2 个采集器，仍是一次 `queryEvents`） | 低：都是公开 API |
 | v1.2 | 通知使用权（可选开关） | 中 | 中：权限敏感，需强提示 |
-| v1.3 | `VpnService` 连接目标统计（域名级） | 高（VPN 生命周期 + 耗电） | 中：接管全部流量 |
+| v1.3 | `VpnService` 连接目标统计（域名级） | 高（VPN 生命周期 + 耗电 + 必须加 `INTERNET`） | 中：接管全部流量，且破坏「不联网」承诺 |
 | v2.0 | 桌面侧 ADB 取证套件 | 低 | 低：只读，跑在 PC |
 
-已完成：v2.0 的第一步 `tools/observe-adb.ps1`（本仓库）。
+已完成：
+- v2.0 的第一步 `tools/observe-adb.ps1`（本仓库）；
+- **v1.1**：`Traffic` / `TrafficProbe`（按 uid 字节 + 前后台 + 判定）与
+  `Timeline` / `TimelineProbe`（灭屏/锁屏期间的进入前台次数），逐包聚合、无新增权限。
+  逐条事件明细（`events_7d`）刻意不做：文件会大一两个数量级，而结论并不需要它。
 
 ## 9. API / 权限速查
 
@@ -227,6 +259,7 @@ adb shell dumpsys audio        | Select-String 'Recording|com.tencent.mobileqq'
 | 7 天聚合用量 | `UsageStatsManager.queryUsageStats` | `PACKAGE_USAGE_STATS`（用户手动开"使用情况访问"） | 21 |
 | 事件时间线 | `UsageStatsManager.queryEvents` | 同上 | 21（细分事件 28/29+） |
 | 按 uid 流量 | `NetworkStatsManager.queryDetailsForUid` / `queryDetails`（含 `Bucket.getState()` 的前台/后台拆分） | 同上 | 23 |
+| 前台桶（用于「总量 − 前台」推后台） | `NetworkStatsManager.queryDetailsForUidTagState(..., UID_ALL, TAG_NONE, STATE_FOREGROUND)` | 同上 | 23 |
 | 通知内容 | `NotificationListenerService` | 用户手动开"通知使用权" | 18 |
 | 屏幕内容 | `AccessibilityService` | 用户手动开无障碍（高危） | 4 |
 | 连接目标 | `VpnService` | 用户手动确认 VPN 授权 | 14 |
