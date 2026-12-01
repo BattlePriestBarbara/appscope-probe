@@ -1,8 +1,13 @@
-# ---- 产物与中间件 ----
+# 产物与中间件
 build/
 out/
 *.apk
 *.idsig
+
+# 例外：release/ 里放一个预编译测试包，方便没装 SDK 的人直接试
+# （只有公开的二进制 + 哈希；私钥 *.keystore 仍然一律不入库，见下面那段）
+!release/*.apk
+!release/*.apk.sha256
 
 # ---- 签名材料：绝不入库 ----
 *.keystore

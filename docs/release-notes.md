@@ -5,9 +5,9 @@
 > 仓库目前**没有配置 remote**（`git remote -v` 为空），所以下面最新的一条就是「**待推送**」状态。
 > 想看清逐条实现，看 `git log`；想看能力边界与判据来源，看 [`README.md`](../README.md) 与 `docs/`。
 
-约定：小标题里的 `v1.x` 是**能力里程碑**（同时也是 JSON 字段的版本，见 [`json-schema.md`](json-schema.md)），
-**不等于** `AndroidManifest.xml` 的 `versionCode` —— 后者当前仍是 `1` / `versionName 1.0`，
-尚未随功能递增（导出 JSON 顶层的 `"version": "1.0"` 也是这个值）。是否递增见文末「发布前待办」。
+约定：小标题里的 `v1.x` 是**能力里程碑**，与 `AndroidManifest.xml` 的版本号一致
+（当前 `versionCode 2` / `versionName 1.1`，导出 JSON 顶层的 `"version": "1.1"` 也是这个值）。
+二进制产物放 [`release/`](../release/README.md)，那里有哈希与脱敏核查结果。
 
 ---
 
@@ -20,7 +20,8 @@
 | 新增权限 | **无**（复用已有的 `PACKAGE_USAGE_STATS`，仍然没有 `INTERNET`） |
 | 新增源码 | `Traffic.java` 431 行 · `TrafficProbe.java` 225 行 · `Timeline.java` 256 行 · `TimelineProbe.java` 115 行 |
 | 新增测试 | `TrafficTest` 57 条 · `TimelineTest` 38 条（全套 163 条，4 个套件全过） |
-| 产物体积 | debug APK **70,275 字节**（v1.0 release 为 41,603 字节） |
+| 产物体积 | release APK **70,275 字节**（v1.0 为 41,603 字节） |
+| 预编译测试包 | [`release/appscope-probe-v1.1.apk`](../release/appscope-probe-v1.1.apk)（`versionCode 2` / `versionName 1.1`，自签 `CN=AppScope`，非 debuggable，SHA-256 `76E42DAA…995B2F`） |
 
 ### 一句话
 
@@ -100,6 +101,8 @@
 | --- | --- |
 | `.\test\run-tests.ps1` | 4 个套件全 `ALL PASS`，共 **163 条**（21 + 47 + 57 + 38） |
 | `.\build.ps1 -Debuggable` | 成功，`build\appscope-probe-debug-debuggable.apk` **70,275 字节** |
+| `.\build.ps1 -Release` | 成功，`build\appscope-probe-v1.1.apk` **70,275 字节**，证书 SHA-256 `cdce00d4…956567`（与 v1.0 同一把 key → 可覆盖升级） |
+| 脱敏核查 | 逐条目扫 9 个 zip 条目（dex / arsc / 清单 / 签名块）：用户名、本机路径、邮箱、IPv4、设备型号全 0 命中；仅 DEX 字符串池里 `localhost` 2 处（`DexSurface` 域名过滤规则串）。明细见 [`release/README.md`](../release/README.md) |
 | 产物一致性 | SHA-256 `45D14A973A8590AB094EB95CBDD6D84C920EFDEE8E4032E376274DDF4CB11448`，桌面副本与之逐位相同 |
 | APK 内含新类 | 解 `classes.dex` 常量池确认 `TrafficProbe` / `TimelineProbe` / `Traffic` / `Timeline` 均在 |
 | 样例 JSON | `samples/sample-export.desensitized.json` 三个包分别演示 `ok` / `background_upload` / `no_internet_permission`（第三个 `activity: null`），`ConvertFrom-Json` 通过 |
@@ -110,8 +113,10 @@
 ### 已知问题
 
 1. 「含调用面」导出仍**没有取消按钮**：几百个包是分钟级，期间只能等（见待办 3）。
-2. 导出顶层 `"version": "1.0"` 未随能力递增，下游若按版本号判断字段存在性，会误以为没有 `net` / `activity`（见待办 1）。
-3. `Timeline` 刻意只导出聚合计数：逐条事件会让文件大一两个数量级，而结论不需要它。
+2. `Timeline` 刻意只导出聚合计数：逐条事件会让文件大一两个数量级，而结论不需要它。
+
+（原「导出 `version` 未随能力递增」已在本次一并解决：`versionCode 2` / `versionName 1.1`，
+导出顶层 `"version": "1.1"`，样例 JSON 同步。）
 
 ---
 
@@ -147,8 +152,9 @@ git push -u origin main
 
 | # | 事项 | 为什么现在必须决定 |
 | --- | --- | --- |
-| 1 | 是否递增 `versionCode 1 → 2` / `versionName 1.0 → 1.1`，并同步导出 JSON 顶层的 `"version"` | 不递增，下游按 `1.0` 解析会认为没有 `net` / `activity`；递增则要同步 README 的体积与版本行 |
+| 1 | ~~是否递增版本号~~ **已完成**：`versionCode 1 → 2` / `versionName 1.0 → 1.1`，导出顶层 `"version": "1.1"`、README 版本行与样例 JSON 同步 | 原风险：下游按 `1.0` 解析会以为没有 `net` / `activity` |
 | 2 | 真机三项验收：①`dumpsys netstats detail` 与本工具 `↑/↓` 数量级对拍；②关掉移动数据后 `traffic_summary.reason` 说明蜂窝不可读而**不是** 0；③锁屏 10 分钟后重扫，被拉起过的包 `background_resumes_7d > 0` 且 `last_event` 含灭屏/锁屏 | 纯 JVM 测试覆盖不到 ROM 差异，这三条是唯一能证伪「可用」的方式 |
 | 3 | 给「含调用面」导出加取消（`AtomicBoolean` + `ExportProgress` 返回 `boolean`） | 分钟级无反馈且不可中断，是当前最大体验缺口 |
 | 4 | 决定要不要补 `events_7d` 逐条明细 | 与「结论不需要它」的判断相反时才做；目前刻意不做 |
+| 5 | 启用 GitHub Releases 后，把 `release/*.apk` 迁到 Releases、仓库只留最新一版 | 仓库放二进制会让 clone 变慢；现在 70 KB 可以接受，长期不行 |
 

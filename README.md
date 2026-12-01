@@ -10,9 +10,9 @@
 | 项目 | 值 |
 | --- | --- |
 | 应用包名 | `com.appscope.probe` |
-| 版本 | 1.0（versionCode 1） |
+| 版本 | 1.1（versionCode 2） |
 | 系统范围 | minSdk 24（Android 7.0）/ targetSdk 34 |
-| 体积 | 约 40 KB（单 dex，零第三方依赖、无 AndroidX） |
+| 体积 | 约 69 KB（单 dex，零第三方依赖、无 AndroidX） |
 | 权限 | `QUERY_ALL_PACKAGES`、`PACKAGE_USAGE_STATS`（**没有 INTERNET**） |
 | 构建 | PowerShell + Android SDK build-tools，**不需要 Gradle** |
 
@@ -45,6 +45,10 @@
 
 ## 快速开始
 
+> **不想构建？** 仓库里有一个预编译测试包：[`release/appscope-probe-v1.1.apk`](release/appscope-probe-v1.1.apk)
+> （自签证书、非 debuggable、附 SHA-256 与脱敏核查，见 [`release/README.md`](release/README.md)）。
+> 想确认它和你自己构建的等价，就按下面的步骤重建一次。
+
 ### 0. 前置条件
 
 | 需要 | 说明 |
@@ -58,7 +62,7 @@
 ```powershell
 cd <本仓库目录>
 
-# 手机用的签名包 → .\build\appscope-probe-v1.0.apk
+# 手机用的签名包 → .\build\appscope-probe-v1.1.apk
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Release -KeystorePass <自己定一个口令>
 
 # 本机模拟器自测的 debug 包
@@ -82,7 +86,7 @@ SDK / JDK 位置用参数覆盖：`-SdkRoot`、`-Jdk`、`-StageDir`、`-BuildToo
 ### 2. 装到手机
 
 ```powershell
-adb install -r .\build\appscope-probe-v1.0.apk
+adb install -r .\build\appscope-probe-v1.1.apk
 adb shell appops set com.appscope.probe GET_USAGE_STATS allow   # 可选，等价于界面上点「使用情况授权」
 ```
 
@@ -226,6 +230,9 @@ AppScope-Packer/
 │  └─ die-import.ps1              把 Detect It Easy 签名库解析成可审阅的 TSV（扩表用）
 ├─ samples/
 │  └─ sample-export.desensitized.json      脱敏后的导出样例（包名全部虚构）
+├─ release/
+│  ├─ appscope-probe-v1.1.apk              预编译测试包（自签、非 debuggable、附 .sha256）
+│  └─ README.md                            这个包是什么、怎么校验、脱敏核查结果
 └─ docs/
    ├─ detection.md                判据与厂商特征全表、扩表流程、误报/漏报备忘
    ├─ call-surface.md              DEX 调用面分析：能答/不能答、解析流程、判据表、实测与校准记录
@@ -242,7 +249,7 @@ AppScope-Packer/
 
 ```json
 {
-  "tool": "AppScope", "version": "1.0", "generated_at": "...",
+  "tool": "AppScope", "version": "1.1", "generated_at": "...",
   "device": { "model": "...", "sdk": 34 },
   "usage_access": true,
   "app_count": 3,

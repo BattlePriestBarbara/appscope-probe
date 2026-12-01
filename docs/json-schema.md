@@ -12,7 +12,7 @@
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `tool` | string | 固定 `"AppScope"` |
-| `version` | string | 导出器版本，当前 `"1.0"` |
+| `version` | string | 导出器版本，当前 `"1.1"`（与 `versionName` 一致） |
 | `generated_at` | string | 扫描完成时间 |
 | `device.model` / `device.sdk` | string / int | 设备型号与 API 级别（`Build.MODEL` / `Build.VERSION.SDK_INT`） |
 | `usage_access` | bool | 是否拿到「使用情况访问」权限（false 时 `fg_ms_7d` 全为 0） |

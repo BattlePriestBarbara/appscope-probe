@@ -707,7 +707,7 @@ public final class Scanner {
         StringBuilder sb = new StringBuilder(64 * 1024);
         sb.append("{\n");
         sb.append("  \"tool\": \"AppScope\",\n");
-        sb.append("  \"version\": \"1.0\",\n");
+        sb.append("  \"version\": \"1.1\",\n");
         sb.append("  \"generated_at\": ").append(JsonUtil.q(JsonUtil.now())).append(",\n");
         sb.append("  \"device\": {\"model\": ").append(JsonUtil.q(r.device))
                 .append(", \"sdk\": ").append(r.sdk).append("},\n");
