@@ -232,6 +232,7 @@ AppScope-Packer/
    ├─ tool-reuse.md               本机逆向工具库（D:\The Tool）哪些能搬进 APK、哪些只能留在 PC
    ├─ die-signatures.tsv          DIE 签名库抽出的 154 条判据（含 Source 溯源列）
    ├─ observability.md            从「包里有什么」到「运行时做了什么」：L0–L3 能力矩阵
+   ├─ release-notes.md            变更记录：每个能力里程碑做了什么、验证到哪一步、推 GitHub 前还差什么
    └─ json-schema.md              导出 JSON 的字段说明
 ```
 

@@ -251,6 +251,7 @@ adb shell dumpsys audio        | Select-String 'Recording|com.tencent.mobileqq'
 - **v1.1**：`Traffic` / `TrafficProbe`（按 uid 字节 + 前后台 + 判定）与
   `Timeline` / `TimelineProbe`（灭屏/锁屏期间的进入前台次数），逐包聚合、无新增权限。
   逐条事件明细（`events_7d`）刻意不做：文件会大一两个数量级，而结论并不需要它。
+  变更记录与推送状态见 [`release-notes.md`](release-notes.md)。
 
 ## 9. API / 权限速查
 
